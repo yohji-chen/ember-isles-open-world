@@ -39,7 +39,7 @@ const sailsMesh = scenery.sails.build(gl);
 function buildWater() {
   const b = new GeometryBuilder();
   const rings = 26, segs = 64, R = 330;
-  const cA = hexColor('#2e7ea6'), cB = hexColor('#3d9bc4');
+  const cA = hexColor('#2b7fa8'), cB = hexColor('#358cb4');
   for (let r = 0; r < rings; r++) {
     const r0 = (r / rings) * R, r1 = ((r + 1) / rings) * R;
     for (let s = 0; s < segs; s++) {
@@ -66,7 +66,7 @@ const clouds = [];
     const s = crng.range(7, 15);
     for (let k = 0; k < 5; k++) {
       b.sphere(cx + crng.range(-s, s), cy + crng.range(-1.5, 1.5), cz + crng.range(-s * 0.4, s * 0.4),
-        crng.range(s * 0.45, s * 0.8), hexColor('#ffffff'), { rings: 5, segments: 8, scaleY: 0.42, emissive: 0.32 });
+        crng.range(s * 0.4, s * 0.68), hexColor('#ffffff'), { rings: 6, segments: 10, scaleY: 0.52, emissive: 0.58 });
     }
     clouds.push({ x: cx, z: cz });
   }
@@ -91,7 +91,7 @@ const state = {
   startedAt: 0,
   dialogue: null,
 };
-const boat = { x: -14, z: 186, heading: Math.PI, speed: 0 };
+const boat = { x: -14, z: 186, heading: 0, speed: 0 }; // bow toward open sea
 const npcs = NPCS.map((n) => ({ ...n, heading: rng.range(0, 6.28), wanderT: rng.range(2, 6), tx: n.x, tz: n.z, speed: 0 }));
 const sprites = [];
 function spawnSprites() {
@@ -219,9 +219,14 @@ function refreshHud() {
   }
   // Compass strip slides with camera yaw (duplicated once for wrap).
   const strip = $('compassStrip');
-  if (!strip.dataset.doubled) { strip.textContent += ' · · · ' + strip.textContent; strip.dataset.doubled = '1'; }
+  if (!strip.dataset.doubled) {
+    strip.textContent = strip.textContent.replace(/ · · · N$/, '') + ' · · · ';
+    strip.textContent += strip.textContent;
+    strip.dataset.doubled = '1';
+  }
+  const segW = strip.scrollWidth / 2;
   const frac = ((state.camera.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
-  strip.style.transform = `translateX(${170 - 186 - frac * 372}px)`;
+  strip.style.transform = `translateX(${170 - frac * segW - segW / 2}px)`;
 }
 
 // ---- Dialogue & interaction ----
@@ -271,7 +276,10 @@ function interact() {
   if (it.kind === 'npc') startDialogue(it.npc);
   else if (it.kind === 'boat') {
     p.onBoat = !p.onBoat;
-    if (p.onBoat) { toast('Sailing', 'W/S sail · A/D steer · E step ashore'); audio.splash(); }
+    if (p.onBoat) {
+      toast('Sailing', 'W/S sail · A/D steer · E step ashore'); audio.splash();
+      state.camera.yaw = boat.heading;
+    }
     else {
       // Step ashore toward the nearest land.
       let best = null;
@@ -404,8 +412,8 @@ function updatePlayer(dt) {
   if (mag > 1) { ix /= mag; iz /= mag; }
 
   if (p.onBoat) {
-    const thrust = iz * 7.5;
-    boat.speed = lerp(boat.speed, thrust, dt * 0.8);
+    const thrust = iz * 8.5;
+    boat.speed = lerp(boat.speed, thrust, Math.min(1, dt * 1.5));
     boat.heading += ix * dt * (0.55 + Math.abs(boat.speed) * 0.05) * (boat.speed < 0 ? -1 : 1);
     const nx = boat.x + Math.sin(boat.heading) * boat.speed * dt;
     const nz = boat.z + Math.cos(boat.heading) * boat.speed * dt;
@@ -583,7 +591,16 @@ function loadGame() {
 function startGame(continueSave) {
   audio.start();
   if (continueSave) loadGame();
-  else sky.time = 0.38;
+  else {
+    sky.time = 0.38;
+    // The title screen orbits the hero for show; a fresh journey always
+    // begins on the harbor road south of the village, facing Maren.
+    const p = state.player;
+    p.x = -2; p.z = 124; p.y = heightAt(-2, 124); p.vy = 0;
+    p.heading = Math.PI; p.speed = 0; p.hearts = p.maxHearts; p.onBoat = false;
+    state.camera = { yaw: Math.PI, pitch: 0.3, dist: 15 };
+  }
+  if (continueSave) state.camera.yaw = state.player.heading;
   $('title').classList.add('hidden');
   $('hud').classList.remove('hidden');
   state.mode = 'play';
@@ -599,7 +616,7 @@ try {
   if (localStorage.getItem(SAVE_KEY)) $('continueBtn').classList.remove('hidden');
 } catch { /* storage unavailable: fresh start only */ }
 
-// ---- Screenshot staging (?shot=cover|village|coast|peak) ----
+// ---- Screenshot staging (?shot=cover|ruins|coast|peak) ----
 // Deterministic camera and world state so the maker's screenshots show
 // the game exactly as players see it, HUD and quest card included.
 const shotMode = new URLSearchParams(location.search).get('shot');
@@ -609,39 +626,73 @@ function stageShot(name) {
   $('hud').classList.remove('hidden');
   state.mode = 'play';
   state.metMaren = true;
+  const face = (x, z) => Math.atan2(x - p.x, z - p.z);
   if (name === 'cover') {
-    // Golden-hour overlook: hero on the village road, windmill and
-    // volcano on the horizon, quest card and minimap in frame.
-    sky.time = 0.7;
+    // Hero large on the harbor road, village ahead, windmill and the
+    // northern peaks on the horizon, lit village lantern beaming.
+    sky.time = 0.63;
     state.lanterns[0].lit = true;
     state.questIndex = 2;
-    p.x = 1; p.z = 116; p.heading = Math.atan2(-40 - 1, 70 - 116);
-    state.camera = { yaw: p.heading + 0.38, pitch: 0.34, dist: 20 };
+    p.x = -8; p.z = 136; p.heading = face(-30, 60);
+    p.speed = 6;
+    state.camera = { yaw: p.heading + 0.5, pitch: 0.16, dist: 15 };
     state.shards.slice(0, 5).forEach((s) => { s.taken = true; });
-  } else if (name === 'village') {
-    sky.time = 0.42;
-    state.lanterns[0].lit = true;
-    state.questIndex = 2;
-    p.x = -78; p.z = 98; p.heading = Math.atan2(-128 + 78, 62 - 98);
-    state.camera = { yaw: p.heading + 0.3, pitch: 0.3, dist: 18 };
-  } else if (name === 'coast') {
-    sky.time = 0.66;
+  } else if (name === 'ruins') {
+    // Blue-hour combat at Emberkeep: hero mid-swing, ember sprites
+    // closing in, broken towers and banners behind.
+    sky.time = 0.79;
     state.lanterns.forEach((l, i) => { l.lit = i < 3; });
+    state.questIndex = 4;
+    p.x = 11; p.z = -99; p.heading = face(20, -134);
+    p.attackT = 0.16;
+    state.camera = { yaw: p.heading - 0.28, pitch: 0.15, dist: 19 };
+    const spots = [[17, -107], [7, -108], [21, -103], [4, -101]];
+    spots.forEach(([sx, sz], i) => {
+      const s = sprites[i];
+      s.alive = true; s.x = sx; s.z = sz;
+      s.heading = Math.atan2(p.x - sx, p.z - sz);
+    });
+    state.shards.slice(0, 9).forEach((s) => { s.taken = true; });
+  } else if (name === 'coast') {
+    // Morning sail: boat big in the foreground, whole lighthouse and
+    // curving coast ahead, wake trailing.
+    sky.time = 0.44;
+    state.lanterns.forEach((l, i) => { l.lit = i < 6; });
     state.questIndex = 7;
     p.onBoat = true;
-    boat.x = 146; boat.z = 186; boat.heading = Math.atan2(168 - 146, 128 - 186);
-    p.x = boat.x; p.z = boat.z; p.heading = boat.heading;
-    state.camera = { yaw: boat.heading - 0.55, pitch: 0.3, dist: 24 };
-    state.shards.slice(0, 11).forEach((s) => { s.taken = true; });
+    boat.x = 114; boat.z = 190; boat.heading = Math.atan2(168 - 114, 128 - 190);
+    boat.speed = 6;
+    p.x = boat.x; p.z = boat.z; p.heading = boat.heading; p.speed = 6;
+    state.camera = { yaw: boat.heading - 0.42, pitch: 0.19, dist: 21 };
+    state.shards.slice(0, 15).forEach((s) => { s.taken = true; });
+    for (let i = 0; i < 30; i++) {
+      const back = i * 0.55;
+      particles.spawn(
+        boat.x - Math.sin(boat.heading) * (3 + back) + (Math.random() - 0.5) * (1 + back * 0.16),
+        0.3,
+        boat.z - Math.cos(boat.heading) * (3 + back) + (Math.random() - 0.5) * (1 + back * 0.16),
+        { color: [0.82, 0.93, 1], vy: 0.25, spread: 0.15, ttl: 1.9, size: 0.38, gravity: -0.4 });
+    }
   } else if (name === 'peak') {
-    sky.time = 0.74;
-    state.lanterns.forEach((l, i) => { l.lit = i < 6; });
-    state.questIndex = 6;
-    p.x = 116; p.z = -98; p.heading = Math.atan2(138 - 116, -128 + 98);
-    state.camera = { yaw: p.heading + 0.4, pitch: 0.32, dist: 21 };
-    state.shards.slice(0, 17).forEach((s) => { s.taken = true; });
+    // Summit vista at blue hour: lit Frostveil lantern beside the hero,
+    // Mirror Lake and the whole island spread out below.
+    sky.time = 0.75;
+    state.lanterns.forEach((l) => { l.lit = true; });
+    state.questIndex = 8;
+    p.x = 120; p.z = -96; p.heading = face(84, 28);
+    state.camera = { yaw: p.heading + 0.32, pitch: 0.15, dist: 14.5 };
+    state.shards.slice(0, 19).forEach((s) => { s.taken = true; });
   }
-  p.y = Math.max(heightAt(p.x, p.z), WATER_Y);
+  // Optional staging overrides (?px=&pz=&yaw=&pitch=&dist=&time=) so
+  // the maker can tune screenshot composition without code edits.
+  const q = new URLSearchParams(location.search);
+  if (q.has('px')) { p.x = Number(q.get('px')); if (p.onBoat) boat.x = p.x; }
+  if (q.has('pz')) { p.z = Number(q.get('pz')); if (p.onBoat) boat.z = p.z; }
+  if (q.has('yaw')) state.camera.yaw = p.heading + Number(q.get('yaw'));
+  if (q.has('pitch')) state.camera.pitch = Number(q.get('pitch'));
+  if (q.has('dist')) state.camera.dist = Number(q.get('dist'));
+  if (q.has('time')) sky.time = Number(q.get('time'));
+  p.y = p.onBoat ? 1.35 : Math.max(heightAt(p.x, p.z), WATER_Y);
   refreshQuest();
   refreshHud();
   drawMap($('minimap'), state, { follow: true });
@@ -682,7 +733,7 @@ function render() {
   const wm = scenery.windmill;
   renderer.drawMesh(sailsMesh, composeMatrix(wm.x, wm.y, wm.z, 0, 0, state.time * 0.55));
   // Clouds drift slowly east.
-  renderer.setAlpha(0.82);
+  renderer.setAlpha(0.9);
   renderer.drawMesh(cloudMesh, composeMatrix((state.time * 1.1) % 60 - 30, 0, 0));
   renderer.setAlpha(1);
   // Water with a gentle bob.
@@ -695,7 +746,24 @@ function render() {
   const p = state.player;
   drawBoat(dyn, boat.x, WATER_Y, boat.z, boat.heading, state.time, p.onBoat);
   for (const l of state.lanterns) {
-    drawLanternPost(dyn, l.x, heightAt(l.x, l.z), l.z, l.lit, state.time);
+    const ly = heightAt(l.x, l.z);
+    drawLanternPost(dyn, l.x, ly, l.z, l.lit, state.time);
+    if (l.lit) {
+      // A halo of lantern light: the game's signature on the horizon.
+      const pulse = 1 + Math.sin(state.time * 1.7 + l.x) * 0.1;
+      dyn.sphere(l.x, ly + 3.9, l.z, 1.15 * pulse, hexColor('#ffe2a0'), { rings: 6, segments: 10, emissive: 1.15 });
+      dyn.cone(l.x, ly + 4.6, l.z, 0.5, 2.6, hexColor('#ffcf7a'), 6, { emissive: 0.7 });
+    }
+  }
+  // Quest beacon: a slim gold pillar over the current objective.
+  if (state.questTarget && state.mode === 'play') {
+    const q = state.questTarget;
+    if (dist2d(p.x, p.z, q.x, q.z) > 14) {
+      const bob = Math.sin(state.time * 2.4) * 0.8;
+      const qy = heightAt(q.x, q.z);
+      dyn.cone(q.x, qy + 9 + bob, q.z, 1.5, 3.4, hexColor('#ffd23c'), 4, { rx: Math.PI, emissive: 0.95 });
+      dyn.sphere(q.x, qy + 13.4 + bob, q.z, 0.62, hexColor('#ffe9a8'), { rings: 6, segments: 10, emissive: 1.1 });
+    }
   }
   for (const s of state.shards) {
     if (!s.taken) drawStarShard(dyn, s.x, heightAt(s.x, s.z), s.z, state.time);
@@ -723,7 +791,7 @@ function render() {
       g.cz + Math.sin(a) * g.r, a + Math.PI / 2, state.time);
   }
   drawPerson(dyn, p.x, p.y, p.z, p.heading, {
-    time: state.time, speed: p.speed, holdingStaff: true, sword: true,
+    time: state.time, speed: p.speed, holdingStaff: true, sword: true, hero: true, scale: 1.16,
     tunic: hexColor('#2e7d7b'), hat: 'hood',
     attack: p.attackT > 0, attackT: 1 - p.attackT / 0.38,
   });
@@ -772,11 +840,13 @@ function ambientParticles(dt) {
 }
 
 // ---- Main loop ----
-let lastTs = performance.now();
+let lastTs = 0;
 let hudTimer = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (ts - lastTs) / 1000);
+  // Clamp both ways: the first rAF timestamp can predate script start
+  // after the heavy world build, which would make dt negative.
+  const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.1) : 0.016;
   lastTs = ts;
   state.time += dt;
   const playing = state.mode === 'play' || state.mode === 'dialogue' || state.mode === 'ending';
@@ -794,9 +864,13 @@ function frame(ts) {
   }
   if (playing) {
     sky.update(dt);
-    if (state.mode === 'play') updatePlayer(dt);
-    updateNpcs(dt);
-    updateSprites(dt);
+    // Substep so slow frames still move at full speed without tunnelling.
+    const steps = Math.max(1, Math.ceil(dt / 0.033));
+    for (let i = 0; i < steps; i++) {
+      if (state.mode === 'play') updatePlayer(dt / steps);
+      updateNpcs(dt / steps);
+      updateSprites(dt / steps);
+    }
     ambientParticles(dt);
     audio.updateMusic(sky.isNight);
     const it = state.mode === 'play' ? nearestInteractable() : null;
@@ -813,6 +887,8 @@ function frame(ts) {
   particles.update(dt);
   render();
 }
+// Debug/testing handle (also handy for curious players in devtools).
+window.__ember = { state, boat, sprites, npcs, sky, heightAt };
 if (shotMode) stageShot(shotMode);
 else refreshQuest();
 requestAnimationFrame(frame);

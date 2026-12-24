@@ -5,10 +5,10 @@ import { clamp, lerp, hexColor, mixColor } from './math.js';
 const STOPS = [
   { t: 0.00, zenith: '#16264d', horizon: '#31456e', fog: '#2c3d5e', sun: '#8fb4e8', sunI: 0.16, amb: '#54688f', stars: 1 },
   { t: 0.22, zenith: '#2c4a7c', horizon: '#e8956d', fog: '#c98d72', sun: '#ffb37a', sunI: 0.55, amb: '#7d84a0', stars: 0.25 },
-  { t: 0.32, zenith: '#3f8fd2', horizon: '#cfe8f2', fog: '#c3dde8', sun: '#fff2d8', sunI: 1.05, amb: '#9db8c4', stars: 0 },
-  { t: 0.55, zenith: '#2f7fc4', horizon: '#d8eef5', fog: '#c9e2ec', sun: '#ffffff', sunI: 1.18, amb: '#a8c2cc', stars: 0 },
-  { t: 0.72, zenith: '#3a6fb4', horizon: '#f2c184', fog: '#dfb58c', sun: '#ffcf96', sunI: 0.85, amb: '#93a3b4', stars: 0 },
-  { t: 0.80, zenith: '#33477e', horizon: '#f08a5c', fog: '#b97e6d', sun: '#ff9a5c', sunI: 0.42, amb: '#6d7694', stars: 0.35 },
+  { t: 0.32, zenith: '#2f83cc', horizon: '#bfe2f2', fog: '#a9cfe2', sun: '#fff2d8', sunI: 1.05, amb: '#9db8c4', stars: 0 },
+  { t: 0.55, zenith: '#1f74c2', horizon: '#c4e6f4', fog: '#a5cde4', sun: '#ffffff', sunI: 1.18, amb: '#a8c2cc', stars: 0 },
+  { t: 0.72, zenith: '#2c5fa8', horizon: '#f4c98d', fog: '#b9c3d4', sun: '#ffcf96', sunI: 0.85, amb: '#93a3b4', stars: 0 },
+  { t: 0.80, zenith: '#2a3f7e', horizon: '#f08a5c', fog: '#8d86a8', sun: '#ff9a5c', sunI: 0.42, amb: '#6d7694', stars: 0.35 },
   { t: 0.88, zenith: '#1a2c54', horizon: '#4a4a72', fog: '#39466a', sun: '#a8c0e8', sunI: 0.18, amb: '#576b92', stars: 0.9 },
   { t: 1.00, zenith: '#16264d', horizon: '#31456e', fog: '#2c3d5e', sun: '#8fb4e8', sunI: 0.16, amb: '#54688f', stars: 1 },
 ].map((s) => ({
@@ -65,8 +65,8 @@ export class Sky {
       sunGlow: mixColor(a.sun, b.sun, t).map((v) => v * (1 - w * 0.8)),
       ambient: mixW(mixColor(a.amb, b.amb, t)).map((v) => v * 0.46),
       stars: lerp(a.stars, b.stars, t) * (1 - w),
-      fogNear: lerp(120, 46, w),
-      fogFar: lerp(430, 190, w),
+      fogNear: lerp(170, 46, w),
+      fogFar: lerp(620, 190, w),
     };
   }
 }

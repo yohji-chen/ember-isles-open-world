@@ -28,6 +28,14 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
   b.disc(x, y + 0.06, z, 0.72 * scale, hexColor('#2c4426'), 12);
   limb(b, x, baseY + 0.95 * scale, z, heading, walk, 0.95 * scale, 0.3 * scale, trousers, -0.24 * scale);
   limb(b, x, baseY + 0.95 * scale, z, heading, -walk, 0.95 * scale, 0.3 * scale, trousers, 0.24 * scale);
+  if (opts.hero) {
+    // Ember-red scarf and cloak: the hero must read against green hills.
+    const scarf = hexColor('#d94f2e');
+    b.box(x, baseY + 1.94 * scale, z, 0.86 * scale, 0.34 * scale, 0.62 * scale, scarf, { ry: heading, emissive: 0.12 });
+    const sway = Math.sin(t * 3.2) * 0.12 * Math.min(1, speed / 6 + 0.3);
+    b.box(x - Math.sin(heading) * 0.42 * scale, baseY + 1.28 * scale, z - Math.cos(heading) * 0.42 * scale,
+      0.8 * scale, 1.5 * scale, 0.14, shadeColor(scarf, 0.88), { ry: heading, rx: 0.16 + sway });
+  }
   // Torso with a belt and a satchel strap.
   b.box(x, baseY + 1.42 * scale, z, 0.78 * scale, 1.0 * scale, 0.46 * scale, tunic, { ry: heading });
   b.box(x, baseY + 1.02 * scale, z, 0.82 * scale, 0.18 * scale, 0.5 * scale, hexColor('#6b4a2f'), { ry: heading });
@@ -75,9 +83,9 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
 
 export function drawEmberSprite(b, x, y, z, heading, time, hurt) {
   const hover = Math.sin(time * 3.1 + x) * 0.28;
-  const body = hurt ? hexColor('#ffffff') : hexColor('#d94f16');
+  const body = hurt ? hexColor('#ffffff') : hexColor('#b93a0c');
   b.disc(x, y + 0.07, z, 0.62, hexColor('#2c4426'), 12);
-  b.sphere(x, y + 1.05 + hover, z, 0.62, body, { rings: 6, segments: 10, emissive: 0.16, scaleY: 1.12 });
+  b.sphere(x, y + 1.05 + hover, z, 0.66, body, { rings: 6, segments: 10, emissive: 0.34, scaleY: 1.12 });
   b.cone(x, y + 1.55 + hover, z, 0.42, 0.95, hexColor('#ffb03a'), 8, { emissive: 0.95 });
   const fx = Math.sin(heading), fz = Math.cos(heading);
   for (const side of [-1, 1]) {
@@ -99,11 +107,14 @@ export function drawBoat(b, x, y, z, heading, time, sailUp) {
   b.box(x + Math.sin(heading) * 3.6, y + 0.8 + bob, z + Math.cos(heading) * 3.6,
     1.7, 1.0, 1.9, shadeColor(hull, 1.08), { ry: heading + Math.PI / 4, rz: roll });
   b.box(x, y + 1.18 + bob, z, 2.9, 0.22, 6.7, hexColor('#c98d54'), { ry: heading, rz: roll });
+  b.box(x, y + 0.62 + bob, z, 2.72, 0.34, 6.45, hexColor('#2e7d7b'), { ry: heading, rz: roll });
+  b.box(x - Math.sin(heading) * 3.1, y + 0.75 + bob, z - Math.cos(heading) * 3.1,
+    2.2, 1.15, 1.4, shadeColor(hull, 0.94), { ry: heading, rz: roll });
   b.cylinder(x, y + 1.1 + bob, z, 0.11, 0.14, 6.4, hexColor('#6b4a2f'), 7);
   if (sailUp) {
     const sx = x - Math.sin(heading) * 0.2, sz = z - Math.cos(heading) * 0.2;
     b.box(sx + Math.cos(heading) * 0.05, y + 4.5 + bob, sz - Math.sin(heading) * 0.05,
-      3.6, 4.4, 0.1, hexColor('#fdf6e3'), { ry: heading + Math.PI / 2 + Math.sin(time * 0.9) * 0.08, emissive: 0.38 });
+      3.6, 4.4, 0.1, hexColor('#fdf6e3'), { ry: heading + Math.PI / 2 + Math.sin(time * 0.9) * 0.08, emissive: 0.62 });
     b.box(sx, y + 4.5 + bob, sz, 1.15, 1.15, 0.14, hexColor('#c93b30'),
       { ry: heading + Math.PI / 2, emissive: 0.15 });
   }

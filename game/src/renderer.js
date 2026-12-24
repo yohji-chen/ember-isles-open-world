@@ -66,9 +66,9 @@ float hash(vec3 p) {
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y, -0.08, 1.0);
-  vec3 col = mix(uHorizon, uZenith, pow(max(h, 0.0), 0.62));
+  vec3 col = mix(uHorizon, uZenith, pow(max(h, 0.0), 0.42));
   float sunAmount = max(dot(d, uSunDir), 0.0);
-  col += uSunGlow * (pow(sunAmount, 220.0) * 1.6 + pow(sunAmount, 8.0) * 0.28);
+  col += uSunGlow * (pow(sunAmount, 350.0) * 2.2 + pow(sunAmount, 24.0) * 0.45 + pow(sunAmount, 6.0) * 0.18);
   if (uStars > 0.01 && d.y > 0.02) {
     vec3 cell = floor(d * 90.0);
     float star = step(0.997, hash(cell)) * uStars * smoothstep(0.02, 0.35, d.y);

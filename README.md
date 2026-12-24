@@ -29,11 +29,18 @@ are all procedural, rendered with a small hand-written WebGL engine.
 | M | Island map |
 | Esc | Pause (save, sound, restart) |
 
-Features: a quest chain across twelve named landmarks joined by roads,
-villagers with dialogue, ember-sprite combat, collectibles, a sail boat,
-day/night cycle with stars, passing rain storms, fireflies, a live
-minimap and full island map, compass, procedural music and ambience,
-and local save.
+Features: a nine-step quest chain across twelve named landmarks joined
+by roads, villagers with dialogue, ember-sprite combat, 24 collectible
+star shards, a sail boat with wake and steering, swimming and gliding,
+a day/night cycle with stars, passing rain storms, fireflies and
+blossom petals, a live minimap and full island map painted from the
+same heightfield as the terrain, a compass with a quest beacon,
+procedural music and ambience, and local save with continue.
+
+![Lantern Village road, windmill on the horizon](screenshots/1-cover.jpg)
+![Ember sprites at the Ruins of Emberkeep](screenshots/2-ruins.jpg)
+![Sailing to Dawnspire Lighthouse](screenshots/3-coast.jpg)
+![The island from Frostveil Peak, all seven lanterns lit](screenshots/4-peak.jpg)
 
 ## Hand-in
 

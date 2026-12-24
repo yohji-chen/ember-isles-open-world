@@ -122,11 +122,11 @@ export function slopeAt(x, z) {
 
 const PALETTE = {
   deepSand: hexColor('#c9a86a'), sand: hexColor('#ecd29a'),
-  grass: hexColor('#5da34e'), grassDry: hexColor('#93b45c'),
+  grass: hexColor('#4f9e46'), grassDry: hexColor('#8ab854'),
   forestFloor: hexColor('#4c8a4a'), rock: hexColor('#8a7f74'),
   darkRock: hexColor('#5d564f'), snow: hexColor('#f4f8ff'),
   ash: hexColor('#4a403e'), lavaRock: hexColor('#6e3a2e'),
-  road: hexColor('#c8a165'), roadEdge: hexColor('#b28c55'),
+  road: hexColor('#dec08a'), roadEdge: hexColor('#c4a26a'),
   seabed: hexColor('#6f9a8a'), plaza: hexColor('#d9c49a'),
 };
 export function groundColor(x, z, h, slope) {
@@ -139,15 +139,15 @@ export function groundColor(x, z, h, slope) {
     const forest = Math.hypot(x + 138, z + 28);
     c = mixColor(PALETTE.forestFloor, c, smoothstep(34, 62, forest));
     c = mixColor(c, PALETTE.rock, smoothstep(0.55, 1.05, slope));
-    c = mixColor(c, PALETTE.rock, smoothstep(17, 27, h) * 0.65);
-    c = mixColor(c, PALETTE.snow, smoothstep(23, 33, h));
+    c = mixColor(c, PALETTE.rock, smoothstep(15, 24, h) * 0.5);
+    c = mixColor(c, PALETTE.snow, smoothstep(18, 26, h));
     const volcano = Math.hypot(x + 128, z + 148);
     c = mixColor(PALETTE.ash, c, smoothstep(30, 58, volcano));
     if (volcano < 15) c = mixColor(PALETTE.lavaRock, PALETTE.ash, smoothstep(6, 15, volcano));
     const rd = roadDistance(x, z);
-    if (rd < 4.4 && h > 0.5) {
+    if (rd < 5.4 && h > 0.5) {
       const roadC = mixColor(PALETTE.road, PALETTE.roadEdge, clamp(n, 0, 1));
-      c = mixColor(roadC, c, smoothstep(2.7, 4.4, rd));
+      c = mixColor(roadC, c, smoothstep(3.6, 5.4, rd));
     }
     for (const l of LANDMARKS) {
       if (l.id === 'village' || l.id === 'harbor' || l.id === 'shrine') {

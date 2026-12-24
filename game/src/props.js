@@ -58,9 +58,9 @@ function tree(b, x, z, rng, kind) {
   } else {
     const leaf = kind === 'blossom' ? C.blossom : kind === 'autumn' ? C.autumn
       : rng.chance(0.5) ? C.leaf : C.leafDark;
-    b.sphere(x, y + 3.4 * s, z, 1.9 * s, leaf, { rings: 5, segments: 8 });
-    b.sphere(x + 1.1 * s, y + 2.7 * s, z + 0.5 * s, 1.25 * s, shadeColor(leaf, 1.1), { rings: 5, segments: 8 });
-    b.sphere(x - 1.0 * s, y + 2.9 * s, z - 0.6 * s, 1.15 * s, shadeColor(leaf, 0.92), { rings: 5, segments: 8 });
+    b.sphere(x, y + 3.3 * s, z, 1.55 * s, leaf, { rings: 5, segments: 8 });
+    b.sphere(x + 0.95 * s, y + 2.65 * s, z + 0.45 * s, 1.05 * s, shadeColor(leaf, 1.1), { rings: 5, segments: 8 });
+    b.sphere(x - 0.9 * s, y + 2.85 * s, z - 0.5 * s, 0.95 * s, shadeColor(leaf, 0.92), { rings: 5, segments: 8 });
   }
 }
 
@@ -86,6 +86,7 @@ export function buildScenery() {
     if (Math.abs(((a + Math.PI) % (Math.PI * 2)) - Math.PI) < 0.35) continue; // keep road gap
     const hx = v.x + Math.cos(a) * rng.range(19, 27);
     const hz = v.z + Math.sin(a) * rng.range(17, 24);
+    if (hz > v.z + 13 && Math.abs(hx - v.x) < 11) continue; // keep the harbor road clear
     const c = house(solid, hx, hz, -a + Math.PI / 2 + rng.range(-0.2, 0.2),
       rng.range(0.85, 1.25), i % 3 ? C.plaster : C.plasterPink, roofs[i % 4]);
     addCollider(c.x, c.z, c.r);
@@ -117,30 +118,30 @@ export function buildScenery() {
   // ---- Dawnspire Lighthouse on the east cape. ----
   const lh = landmark('lighthouse');
   const ly = heightAt(lh.x, lh.z);
-  for (let i = 0; i < 6; i++) {
-    solid.cylinder(lh.x, ly + i * 3.4, lh.z, 2.5 - i * 0.16, 2.7 - i * 0.16, 3.4,
+  for (let i = 0; i < 8; i++) {
+    solid.cylinder(lh.x, ly + i * 3.6, lh.z, 2.6 - i * 0.15, 2.8 - i * 0.15, 3.6,
       i % 2 ? C.red : C.white, 14);
   }
-  solid.cylinder(lh.x, ly + 20.4, lh.z, 2.3, 2.3, 0.5, C.stoneDark, 14);
-  glow.cylinder(lh.x, ly + 20.9, lh.z, 1.5, 1.5, 2.4, C.windowGlow, 10, { emissive: 1.4 });
-  solid.cone(lh.x, ly + 23.3, lh.z, 2.2, 2.4, C.roofTeal, 12);
+  solid.cylinder(lh.x, ly + 28.8, lh.z, 2.4, 2.4, 0.5, C.stoneDark, 14);
+  glow.cylinder(lh.x, ly + 29.3, lh.z, 1.6, 1.6, 2.6, C.windowGlow, 10, { emissive: 1.6 });
+  solid.cone(lh.x, ly + 31.9, lh.z, 2.3, 2.6, C.roofTeal, 12);
   house(solid, lh.x - 9, lh.z + 6, 0.7, 0.9, C.plaster, C.roofTeal);
   addCollider(lh.x, lh.z, 3.4);
 
   // ---- Wheatwhistle Windmill (sails animate separately). ----
   const wm = landmark('windmill');
   const wy = heightAt(wm.x, wm.z);
-  solid.cylinder(wm.x, wy, wm.z, 3.1, 4.4, 13, C.plasterPink, 12);
-  solid.cone(wm.x, wy + 13, wm.z, 4.1, 3.6, C.roofGold, 12);
+  solid.cylinder(wm.x, wy, wm.z, 3.3, 4.7, 16.5, C.plasterPink, 12);
+  solid.cone(wm.x, wy + 16.5, wm.z, 4.4, 4.0, C.roofGold, 12);
   solid.box(wm.x, wy + 1.6, wm.z + 4.2, 1.6, 3.2, 0.3, C.door);
-  solid.box(wm.x + 2.6, wy + 8.5, wm.z + 2.2, 1.1, 1.1, 0.3, C.windowGlow, { ry: 0.7, emissive: 0.6 });
+  solid.box(wm.x + 2.7, wy + 10.5, wm.z + 2.3, 1.1, 1.1, 0.3, C.windowGlow, { ry: 0.7, emissive: 0.6 });
   addCollider(wm.x, wm.z, 4.8);
   const sails = new GeometryBuilder();
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2;
-    sails.box(Math.cos(a) * 4.6, Math.sin(a) * 4.6, 0, 7.6, 0.32, 0.18, C.timber, { rz: a });
-    sails.box(Math.cos(a) * 6.4 - Math.sin(a) * 1.1, Math.sin(a) * 6.4 + Math.cos(a) * 1.1, 0.12,
-      4.6, 2.0, 0.1, C.sail, { rz: a });
+    sails.box(Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0, 9.4, 0.36, 0.2, C.timber, { rz: a });
+    sails.box(Math.cos(a) * 7.8 - Math.sin(a) * 1.3, Math.sin(a) * 7.8 + Math.cos(a) * 1.3, 0.12,
+      5.6, 2.4, 0.1, C.sail, { rz: a });
   }
   sails.sphere(0, 0, 0.3, 0.8, C.roofRed, { rings: 5, segments: 8 });
 
@@ -155,8 +156,14 @@ export function buildScenery() {
     for (let col = 0; col < 12; col++) {
       const cx = fm.x - 2 + col * 2.1, cz = fm.z - 8 + row * 2.6;
       const cy = heightAt(cx, cz);
-      solid.box(cx, cy + 0.12, cz, 1.9, 0.24, 2.2, C.soil);
-      solid.cone(cx, cy + 0.2, cz, 0.75, rng.range(1.1, 1.7), row % 2 ? C.wheat : C.leaf, 6);
+      solid.box(cx, cy + 0.08, cz, 1.9, 0.16, 2.2, row % 2 ? C.soil : hexColor('#8a6a42'));
+      if (row % 3 === 2) {
+        solid.sphere(cx, cy + 0.42, cz, 0.55, hexColor('#e8763a'), { rings: 5, segments: 8, scaleY: 0.8 });
+        solid.cone(cx, cy + 0.8, cz, 0.16, 0.4, C.leafDark, 5);
+      } else {
+        solid.cone(cx, cy + 0.15, cz, 0.62, rng.range(1.5, 2.1), row % 2 ? C.wheat : hexColor('#7cb85c'), 6);
+        solid.cone(cx + 0.5, cy + 0.15, cz + 0.4, 0.45, rng.range(1.1, 1.6), C.wheat, 6);
+      }
     }
   }
   for (let i = 0; i < 5; i++) {
@@ -198,7 +205,7 @@ export function buildScenery() {
   tower(cs.x - 15, cs.z - 10, 21, true);
   tower(cs.x + 15, cs.z - 10, 16, true);
   tower(cs.x - 15, cs.z + 12, 13, true);
-  tower(cs.x + 15, cs.z + 12, 24, false);
+  tower(cs.x + 15, cs.z + 12, 28, false);
   solid.box(cs.x, cy + 5.5, cs.z - 10, 26, 11, 3.4, C.stone);
   solid.box(cs.x - 15, cy + 4.5, cs.z + 1, 3.4, 9, 19, C.stone);
   solid.box(cs.x + 15, cy + 4.5, cs.z + 1, 3.4, 9, 19, C.stoneDark);
@@ -209,6 +216,11 @@ export function buildScenery() {
     solid.box(cs.x + Math.cos(a) * 6.5, cy + 0.8, cs.z + Math.sin(a) * 6.5, 1.1, 1.6, 1.1, C.stoneDark, { ry: a });
   }
   glow.sphere(cs.x, cy + 3.4, cs.z, 1.15, C.ember, { rings: 6, segments: 10, emissive: 1.5 });
+  // Tattered ember banners so the ruins read from the road.
+  for (const [bx, bz] of [[cs.x - 15, cs.z - 5.6], [cs.x + 15, cs.z + 6.4], [cs.x, cs.z - 8.1]]) {
+    solid.box(bx, heightAt(bx, bz) + 12.5, bz, 2.0, 5.2, 0.16, hexColor('#c2503c'), { emissive: 0.12 });
+    solid.box(bx, heightAt(bx, bz) + 13.6, bz + 0.1, 1.1, 1.1, 0.1, C.windowGlow, { emissive: 0.5 });
+  }
 
   // ---- Shrine of Tides: torii-like gate and crystal. ----
   const sh = landmark('shrine');
@@ -303,5 +315,5 @@ export function buildScenery() {
     lampPost(solid, lx, lz);
   }
 
-  return { solid, glow, sails, colliders, windmill: { x: wm.x, y: wy + 11.4, z: wm.z + 3.4 } };
+  return { solid, glow, sails, colliders, windmill: { x: wm.x, y: wy + 14.6, z: wm.z + 3.6 } };
 }
