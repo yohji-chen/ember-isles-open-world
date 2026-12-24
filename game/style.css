@@ -1,0 +1,118 @@
+/* Ember Isles interface: warm parchment cards over the 3D world. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #16264d; }
+body { font-family: Georgia, 'Times New Roman', serif; color: #2e2418; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+#game:active { cursor: grabbing; }
+.hidden { display: none !important; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#topbar {
+  position: absolute; top: 14px; left: 16px; right: 16px;
+  display: flex; justify-content: space-between; align-items: flex-start;
+}
+#hearts { font-size: 26px; letter-spacing: 3px; color: #e84a3c;
+  text-shadow: 0 2px 6px rgba(0,0,0,.55), 0 0 2px #fff; }
+#hearts .lost { color: rgba(255,255,255,.35); }
+#counters {
+  display: flex; gap: 10px; font-family: Verdana, sans-serif; font-size: 15px; font-weight: bold;
+}
+#counters span {
+  background: rgba(28, 34, 44, .62); color: #ffe9b8; border: 1px solid rgba(255,217,122,.5);
+  border-radius: 999px; padding: 6px 14px; backdrop-filter: blur(3px);
+}
+#questCard {
+  position: absolute; top: 64px; left: 16px; max-width: 320px;
+  background: linear-gradient(160deg, rgba(250,240,214,.94), rgba(238,220,178,.92));
+  border: 2px solid #a97c3f; border-radius: 12px; padding: 12px 16px 13px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+}
+#questKicker { font-family: Verdana, sans-serif; font-size: 10px; letter-spacing: 3px; color: #a97c3f; }
+#questTitle { font-size: 21px; font-weight: bold; margin: 2px 0 4px; }
+#questText { font-size: 15px; line-height: 1.35; }
+#questDistance { font-family: Verdana, sans-serif; font-size: 12px; color: #7a5a28; margin-top: 6px; }
+#minimap {
+  position: absolute; right: 16px; bottom: 16px; width: 196px; height: 196px;
+  border-radius: 50%; border: 3px solid rgba(255,217,122,.75);
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); background: #2c5a7c;
+}
+#compass {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  width: 340px; height: 30px; overflow: hidden; text-align: center;
+  background: rgba(28,34,44,.5); border-radius: 999px; border: 1px solid rgba(255,255,255,.25);
+  color: #fff; font-family: Verdana, sans-serif; font-size: 14px; line-height: 30px;
+  white-space: nowrap;
+}
+#compassStrip { position: relative; display: inline-block; will-change: transform; }
+#compassNeedle { position: absolute; top: -3px; left: 50%; transform: translateX(-50%); color: #ffd97a; font-size: 12px; }
+#prompt {
+  position: absolute; bottom: 118px; left: 50%; transform: translateX(-50%);
+  background: rgba(28,34,44,.78); color: #ffe9b8; font-family: Verdana, sans-serif;
+  font-size: 16px; padding: 10px 20px; border-radius: 999px; border: 1px solid rgba(255,217,122,.6);
+}
+#toast {
+  position: absolute; top: 24%; left: 50%; transform: translateX(-50%);
+  text-align: center; color: #fff; font-size: 34px; font-weight: bold; letter-spacing: 1px;
+  text-shadow: 0 3px 14px rgba(0,0,0,.7); transition: opacity .5s;
+}
+#toast small { display: block; font-size: 17px; font-weight: normal; color: #ffe9b8; margin-top: 4px; }
+#dialogue {
+  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+  width: min(680px, 92vw);
+  background: linear-gradient(160deg, rgba(250,240,214,.97), rgba(238,220,178,.95));
+  border: 2px solid #a97c3f; border-radius: 14px; padding: 16px 22px 12px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45); pointer-events: auto; cursor: pointer;
+}
+#dialogueName { font-family: Verdana, sans-serif; font-size: 12px; letter-spacing: 2px; color: #a97c3f; font-weight: bold; }
+#dialogueText { font-size: 19px; line-height: 1.45; margin-top: 5px; min-height: 52px; }
+#dialogueHint { text-align: right; font-family: Verdana, sans-serif; font-size: 11px; color: #8a6a38; }
+#vignette { position: absolute; inset: 0; box-shadow: inset 0 0 140px rgba(10,16,30,.5); }
+#hurtFlash { position: absolute; inset: 0; background: radial-gradient(transparent 55%, rgba(200,30,20,.55)); opacity: 0; transition: opacity .35s; }
+
+#title, #mapOverlay, #pause, #ending {
+  position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(10,18,36,.18), rgba(10,18,36,.62));
+}
+#titleCard, #pauseCard, #endingCard {
+  width: min(620px, 94vw); text-align: center; padding: 34px 42px 28px;
+  background: linear-gradient(165deg, rgba(252,243,220,.97), rgba(240,222,182,.95));
+  border: 3px solid #a97c3f; border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.55);
+}
+#titleKicker { font-family: Verdana, sans-serif; font-size: 11px; letter-spacing: 4px; color: #a97c3f; }
+#titleCard h1, #endingCard h1 {
+  font-size: 58px; letter-spacing: 6px; color: #7a3b1e; margin: 6px 0 2px;
+  text-shadow: 0 2px 0 #ffd97a;
+}
+#titleSub { font-size: 22px; font-style: italic; color: #2e7d7b; margin-bottom: 14px; }
+#titleBlurb { font-size: 16.5px; line-height: 1.55; margin-bottom: 20px; }
+button {
+  font-family: Georgia, serif; font-size: 19px; font-weight: bold; cursor: pointer;
+  background: linear-gradient(180deg, #e8763a, #c2503c); color: #fff8ea;
+  border: 2px solid #8a3a22; border-radius: 999px; padding: 13px 34px; margin: 4px;
+  box-shadow: 0 6px 18px rgba(160,70,30,.45); transition: transform .12s, filter .12s;
+}
+button:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.08); }
+#continueBtn { background: linear-gradient(180deg, #3d9b97, #2e7d7b); border-color: #1f5957; }
+#controlsGrid {
+  margin-top: 20px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px 10px;
+  font-family: Verdana, sans-serif; font-size: 12.5px; color: #5b4632;
+}
+#controlsGrid b { color: #7a3b1e; }
+#mapCard {
+  text-align: center; padding: 20px 26px;
+  background: linear-gradient(165deg, rgba(252,243,220,.97), rgba(240,222,182,.95));
+  border: 3px solid #a97c3f; border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.55);
+}
+#mapCard h2, #pauseCard h2 { font-size: 30px; color: #7a3b1e; margin-bottom: 12px; }
+#bigmap { border-radius: 14px; border: 2px solid #a97c3f; max-width: 88vw; height: auto; }
+#mapHint { font-family: Verdana, sans-serif; font-size: 12px; color: #7a5a28; margin-top: 10px; }
+#pauseCard button { display: block; width: 100%; margin: 8px 0; font-size: 17px; padding: 11px; }
+#pauseStats { font-family: Verdana, sans-serif; font-size: 13px; color: #5b4632; margin-top: 12px; line-height: 1.6; }
+#endingText { font-size: 17px; line-height: 1.6; margin: 12px 0 20px; }
+@media (max-width: 760px) {
+  #titleCard h1 { font-size: 38px; }
+  #controlsGrid { grid-template-columns: repeat(2, 1fr); }
+  #questCard { max-width: 230px; }
+  #minimap { width: 128px; height: 128px; }
+  #compass { display: none; }
+}

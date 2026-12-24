@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Isles — Relight the Seven Lanterns</title>
+<meta name="description" content="An original open-world adventure: explore Emberfall island on foot and by sail boat, help its people, and relight the seven great lanterns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="hearts" aria-label="Health"></div>
+    <div id="counters">
+      <span id="shards">◆ 0/24</span>
+      <span id="lanterns">✦ 0/7</span>
+      <span id="clock">☀ 08:38</span>
+    </div>
+  </div>
+  <div id="questCard">
+    <div id="questKicker">QUEST</div>
+    <div id="questTitle">The Dimming</div>
+    <div id="questText">Speak with Elder Maren in Lantern Village.</div>
+    <div id="questDistance"></div>
+  </div>
+  <canvas id="minimap" width="196" height="196"></canvas>
+  <div id="compass"><span id="compassStrip">N · · · NE · · · E · · · SE · · · S · · · SW · · · W · · · NW · · · N</span><div id="compassNeedle">▼</div></div>
+  <div id="prompt" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <div id="dialogue" class="hidden">
+    <div id="dialogueName">Elder Maren</div>
+    <div id="dialogueText"></div>
+    <div id="dialogueHint">E / Click — continue</div>
+  </div>
+  <div id="vignette"></div>
+  <div id="hurtFlash"></div>
+</div>
+
+<div id="title">
+  <div id="titleCard">
+    <div id="titleKicker">AN OPEN-WORLD ADVENTURE</div>
+    <h1>EMBER&nbsp;ISLES</h1>
+    <div id="titleSub">Relight the Seven Lanterns</div>
+    <p id="titleBlurb">The great lanterns of Emberfall have gone dark, and ember sprites
+      nest in the roads. Cross the island on foot and by sail boat — village, windmill,
+      lighthouse, ruins, volcano and snowpeak — gather star shards, help its people,
+      and bring the light back.</p>
+    <button id="playBtn">▶&nbsp; Begin the journey</button>
+    <button id="continueBtn" class="hidden">Continue saved journey</button>
+    <div id="controlsGrid">
+      <span><b>W A S D</b> move</span><span><b>Mouse drag</b> camera</span>
+      <span><b>Shift</b> sprint</span><span><b>Space</b> jump / glide</span>
+      <span><b>E</b> talk · use</span><span><b>F / Click</b> swing lantern</span>
+      <span><b>M</b> map</span><span><b>Esc</b> pause</span>
+    </div>
+  </div>
+</div>
+
+<div id="mapOverlay" class="hidden">
+  <div id="mapCard">
+    <h2>Emberfall Island</h2>
+    <canvas id="bigmap" width="560" height="560"></canvas>
+    <div id="mapHint">M or Esc to close · gold ◆ marks your quest</div>
+  </div>
+</div>
+
+<div id="pause" class="hidden">
+  <div id="pauseCard">
+    <h2>Paused</h2>
+    <button id="resumeBtn">Resume</button>
+    <button id="saveBtn">Save journey</button>
+    <button id="soundBtn">Sound: on</button>
+    <button id="restartBtn">Restart from the village</button>
+    <div id="pauseStats"></div>
+  </div>
+</div>
+
+<div id="ending" class="hidden">
+  <div id="endingCard">
+    <div id="titleKicker">THE LIGHT RETURNS</div>
+    <h1 id="endingTitle">Emberfall Shines Again</h1>
+    <p id="endingText"></p>
+    <button id="freeRoamBtn">Keep exploring</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

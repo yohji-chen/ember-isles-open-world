@@ -1,0 +1,136 @@
+// Maps that match the world: the island is painted once from the same
+// heightfield the 3D terrain uses, then roads, landmarks, lanterns,
+// the quest marker and the player are drawn over it.
+import { WORLD_SIZE, LANDMARKS, ROADS, heightAt } from './world.js';
+
+let islandCanvas = null;
+function paintIsland() {
+  if (islandCanvas) return islandCanvas;
+  const S = 360;
+  islandCanvas = document.createElement('canvas');
+  islandCanvas.width = S; islandCanvas.height = S;
+  const ctx = islandCanvas.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const x = (i / S - 0.5) * WORLD_SIZE;
+      const z = (j / S - 0.5) * WORLD_SIZE;
+      const h = heightAt(x, z);
+      let r, g, b;
+      if (h < -2) { r = 38; g = 92; b = 128; }
+      else if (h < 0.2) { r = 84; g = 150; b = 178; }
+      else if (h < 1.4) { r = 236; g = 210; b = 154; }
+      else if (h < 12) { r = 105; g = 180; b = 85; }
+      else if (h < 24) { r = 128; g = 150; b = 96; }
+      else if (h < 34) { r = 150; g = 140; b = 128; }
+      else { r = 244; g = 248; b = 255; }
+      const volcano = Math.hypot(x + 128, z + 148);
+      if (volcano < 26 && h > 8) { r = 96; g = 74; b = 66; }
+      if (volcano < 9) { r = 255; g = 110; b = 40; }
+      const o = (j * S + i) * 4;
+      img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const toPx = (x, z) => [(x / WORLD_SIZE + 0.5) * S, (z / WORLD_SIZE + 0.5) * S];
+  ctx.strokeStyle = 'rgba(200,161,101,0.95)';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  for (const road of ROADS) {
+    ctx.beginPath();
+    road.forEach(([x, z], i) => {
+      const [px, py] = toPx(x, z);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+  return islandCanvas;
+}
+
+export function drawMap(canvas, state, opts = {}) {
+  const ctx = canvas.getContext('2d');
+  const S = canvas.width;
+  const island = paintIsland();
+  ctx.clearRect(0, 0, S, S);
+  const toPx = (x, z) => [(x / WORLD_SIZE + 0.5) * S, (z / WORLD_SIZE + 0.5) * S];
+  let project;
+  if (opts.follow) {
+    // Circular minimap follows the player, north stays up.
+    const view = 190; // world units across the minimap
+    const scale = S / view;
+    const srcSize = view / WORLD_SIZE * island.width;
+    const srcX = (state.player.x / WORLD_SIZE + 0.5) * island.width - srcSize / 2;
+    const srcY = (state.player.z / WORLD_SIZE + 0.5) * island.height - srcSize / 2;
+    ctx.fillStyle = '#265c80';
+    ctx.fillRect(0, 0, S, S);
+    ctx.drawImage(island, srcX, srcY, srcSize, srcSize, 0, 0, S, S);
+    project = (x, z) => [S / 2 + (x - state.player.x) * scale, S / 2 + (z - state.player.z) * scale];
+  } else {
+    ctx.drawImage(island, 0, 0, S, S);
+    project = toPx;
+  }
+  // Lanterns: lit ones glow gold, dark ones are grey.
+  for (const l of state.lanterns) {
+    const [px, py] = project(l.x, l.z);
+    if (px < -10 || py < -10 || px > S + 10 || py > S + 10) continue;
+    ctx.beginPath();
+    ctx.arc(px, py, opts.follow ? 4.5 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = l.lit ? '#ffb03a' : '#6f675e';
+    ctx.fill();
+    ctx.strokeStyle = '#fff8ea'; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+  // Landmark icons and names on the big map.
+  if (!opts.follow) {
+    ctx.font = 'bold 15px Verdana, sans-serif';
+    ctx.textAlign = 'center';
+    for (const l of LANDMARKS) {
+      const [px, py] = project(l.x, l.z);
+      ctx.fillStyle = 'rgba(46,36,24,0.9)';
+      ctx.fillText(l.icon, px, py - 8);
+      ctx.font = '11px Verdana, sans-serif';
+      ctx.fillStyle = 'rgba(46,36,24,0.85)';
+      ctx.fillText(l.name, px, py + 16);
+      ctx.font = 'bold 15px Verdana, sans-serif';
+    }
+  }
+  // Quest marker: a pulsing gold diamond.
+  if (state.questTarget) {
+    const [px, py] = project(state.questTarget.x, state.questTarget.z);
+    if (px > -20 && py > -20 && px < S + 20 && py < S + 20) {
+      const r = (opts.follow ? 7 : 10) + Math.sin(state.time * 4) * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px, py - r); ctx.lineTo(px + r * 0.7, py);
+      ctx.lineTo(px, py + r); ctx.lineTo(px - r * 0.7, py);
+      ctx.closePath();
+      ctx.fillStyle = '#ffd23c'; ctx.fill();
+      ctx.strokeStyle = '#7a3b1e'; ctx.lineWidth = 2; ctx.stroke();
+    } else if (opts.follow) {
+      // Edge arrow pointing toward the objective.
+      const ang = Math.atan2(py - S / 2, px - S / 2);
+      const ex = S / 2 + Math.cos(ang) * (S / 2 - 14);
+      const ey = S / 2 + Math.sin(ang) * (S / 2 - 14);
+      ctx.save();
+      ctx.translate(ex, ey); ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(9, 0); ctx.lineTo(-6, -6); ctx.lineTo(-6, 6); ctx.closePath();
+      ctx.fillStyle = '#ffd23c'; ctx.fill();
+      ctx.strokeStyle = '#7a3b1e'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // Player arrow.
+  const [px, py] = project(state.player.x, state.player.z);
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(Math.atan2(Math.sin(state.player.heading), -Math.cos(state.player.heading)) + Math.PI);
+  ctx.beginPath();
+  ctx.moveTo(0, -10); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.strokeStyle = '#2e7d7b'; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,248,234,0.95)';
+  ctx.font = 'bold 15px Verdana, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', S / 2, 20);
+}

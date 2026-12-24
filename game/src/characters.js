@@ -1,0 +1,142 @@
+// Animated characters built from boxes each frame: the hero with a lantern
+// staff, villagers, wandering ember sprites, gulls and the sail boat.
+import { hexColor, shadeColor } from './math.js';
+
+const SKIN = hexColor('#f0c297');
+const HAIR = hexColor('#5a3a22');
+
+function limb(b, x, y, z, heading, swing, len, thick, color, side) {
+  const px = x + Math.cos(heading) * side;
+  const pz = z - Math.sin(heading) * side;
+  b.box(px + Math.sin(heading) * Math.sin(swing) * len * 0.42,
+    y - Math.cos(swing) * len * 0.5,
+    pz + Math.cos(heading) * Math.sin(swing) * len * 0.42,
+    thick, len, thick, color, { ry: heading, rx: swing });
+}
+
+export function drawPerson(b, x, y, z, heading, opts = {}) {
+  const t = opts.time || 0;
+  const speed = opts.speed || 0;
+  const walk = Math.sin(t * (4 + speed * 1.5)) * Math.min(1, speed / 5) * 0.75;
+  const bob = Math.abs(Math.sin(t * (4 + speed * 1.5))) * 0.09 * Math.min(1, speed / 5);
+  const tunic = opts.tunic || hexColor('#2e7d7b');
+  const trousers = opts.trousers || hexColor('#5b4632');
+  const hat = opts.hat;
+  const scale = opts.scale || 1;
+  const baseY = y + bob * scale;
+  // Blob shadow anchors the character to the ground.
+  b.disc(x, y + 0.06, z, 0.72 * scale, hexColor('#2c4426'), 12);
+  limb(b, x, baseY + 0.95 * scale, z, heading, walk, 0.95 * scale, 0.3 * scale, trousers, -0.24 * scale);
+  limb(b, x, baseY + 0.95 * scale, z, heading, -walk, 0.95 * scale, 0.3 * scale, trousers, 0.24 * scale);
+  // Torso with a belt and a satchel strap.
+  b.box(x, baseY + 1.42 * scale, z, 0.78 * scale, 1.0 * scale, 0.46 * scale, tunic, { ry: heading });
+  b.box(x, baseY + 1.02 * scale, z, 0.82 * scale, 0.18 * scale, 0.5 * scale, hexColor('#6b4a2f'), { ry: heading });
+  const armSwing = opts.attack ? -2.2 + (opts.attackT || 0) * 3.2 : -walk * 0.8;
+  limb(b, x, baseY + 1.82 * scale, z, heading, armSwing, 0.85 * scale, 0.24 * scale, shadeColor(tunic, 0.92), -0.52 * scale);
+  limb(b, x, baseY + 1.82 * scale, z, heading, opts.holdingStaff ? -0.55 : walk * 0.8,
+    0.85 * scale, 0.24 * scale, shadeColor(tunic, 0.92), 0.52 * scale);
+  // Head, hair and a face that reads at screenshot distance.
+  const hy = baseY + 2.28 * scale;
+  b.box(x, hy, z, 0.62 * scale, 0.62 * scale, 0.58 * scale, SKIN, { ry: heading });
+  b.box(x - Math.sin(heading) * 0.05, hy + 0.34 * scale, z - Math.cos(heading) * 0.05,
+    0.68 * scale, 0.24 * scale, 0.64 * scale, opts.hair || HAIR, { ry: heading });
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  for (const side of [-1, 1]) {
+    b.box(x + fx * 0.3 * scale + Math.cos(heading) * side * 0.16 * scale, hy + 0.04 * scale,
+      z + fz * 0.3 * scale - Math.sin(heading) * side * 0.16 * scale,
+      0.09 * scale, 0.13 * scale, 0.05, hexColor('#26303a'), { ry: heading });
+  }
+  if (hat === 'straw') {
+    b.cylinder(x, hy + 0.42 * scale, z, 0.72 * scale, 0.78 * scale, 0.1, hexColor('#e8c25e'), 12);
+    b.cylinder(x, hy + 0.5 * scale, z, 0.36 * scale, 0.42 * scale, 0.34 * scale, hexColor('#dcb44e'), 10);
+  } else if (hat === 'hood') {
+    b.cone(x, hy + 0.28 * scale, z, 0.55 * scale, 0.85 * scale, tunic, 8);
+  } else if (hat === 'cap') {
+    b.cylinder(x, hy + 0.4 * scale, z, 0.4 * scale, 0.44 * scale, 0.26 * scale, hexColor('#c93b30'), 10);
+    b.box(x + fx * 0.48 * scale, hy + 0.36 * scale, z + fz * 0.48 * scale,
+      0.5 * scale, 0.08, 0.42 * scale, hexColor('#a52e26'), { ry: heading });
+  }
+  if (opts.holdingStaff) {
+    const hx = x + Math.cos(heading) * 0.58 * scale + fx * 0.34 * scale;
+    const hz = z - Math.sin(heading) * 0.58 * scale + fz * 0.34 * scale;
+    b.cylinder(hx, baseY + 0.25, hz, 0.055, 0.07, 2.5 * scale, hexColor('#6b4a2f'), 6);
+    b.box(hx, baseY + 2.72 * scale, hz, 0.42, 0.52, 0.42, hexColor('#ffd97a'), { emissive: 1.25 });
+    b.cone(hx, baseY + 2.98 * scale, hz, 0.4, 0.34, hexColor('#2e7d7b'), 4);
+  }
+  if (opts.sword) {
+    const hx = x - Math.cos(heading) * 0.58 * scale + fx * 0.4 * scale;
+    const hz = z + Math.sin(heading) * 0.58 * scale + fz * 0.4 * scale;
+    const tilt = opts.attack ? -1.9 + (opts.attackT || 0) * 3.4 : 0.5;
+    b.box(hx, baseY + 1.35 * scale, hz, 0.09, 1.5 * scale, 0.2, hexColor('#cfd8e3'),
+      { ry: heading, rx: tilt, emissive: 0.18 });
+    b.box(hx, baseY + 0.72 * scale, hz, 0.34, 0.1, 0.26, hexColor('#d99a3d'), { ry: heading, rx: tilt });
+  }
+}
+
+export function drawEmberSprite(b, x, y, z, heading, time, hurt) {
+  const hover = Math.sin(time * 3.1 + x) * 0.28;
+  const body = hurt ? hexColor('#ffffff') : hexColor('#d94f16');
+  b.disc(x, y + 0.07, z, 0.62, hexColor('#2c4426'), 12);
+  b.sphere(x, y + 1.05 + hover, z, 0.62, body, { rings: 6, segments: 10, emissive: 0.16, scaleY: 1.12 });
+  b.cone(x, y + 1.55 + hover, z, 0.42, 0.95, hexColor('#ffb03a'), 8, { emissive: 0.95 });
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  for (const side of [-1, 1]) {
+    b.box(x + fx * 0.52 + Math.cos(heading) * side * 0.24, y + 1.18 + hover,
+      z + fz * 0.52 - Math.sin(heading) * side * 0.24, 0.13, 0.2, 0.08,
+      hexColor('#3a1608'), { ry: heading });
+    const flap = Math.sin(time * 14 + side) * 0.55;
+    b.box(x + Math.cos(heading) * side * 0.85, y + 1.25 + hover + flap * 0.3,
+      z - Math.sin(heading) * side * 0.85, 0.75, 0.08, 0.42,
+      hexColor('#ffd97a'), { ry: heading, rz: side * (0.5 + flap * 0.4), emissive: 0.4 });
+  }
+}
+
+export function drawBoat(b, x, y, z, heading, time, sailUp) {
+  const bob = Math.sin(time * 1.4) * 0.14;
+  const roll = Math.sin(time * 1.1) * 0.045;
+  const hull = hexColor('#9a5a36');
+  b.box(x, y + 0.55 + bob, z, 2.6, 1.1, 6.4, hull, { ry: heading, rz: roll });
+  b.box(x + Math.sin(heading) * 3.6, y + 0.8 + bob, z + Math.cos(heading) * 3.6,
+    1.7, 1.0, 1.9, shadeColor(hull, 1.08), { ry: heading + Math.PI / 4, rz: roll });
+  b.box(x, y + 1.18 + bob, z, 2.9, 0.22, 6.7, hexColor('#c98d54'), { ry: heading, rz: roll });
+  b.cylinder(x, y + 1.1 + bob, z, 0.11, 0.14, 6.4, hexColor('#6b4a2f'), 7);
+  if (sailUp) {
+    const sx = x - Math.sin(heading) * 0.2, sz = z - Math.cos(heading) * 0.2;
+    b.box(sx + Math.cos(heading) * 0.05, y + 4.5 + bob, sz - Math.sin(heading) * 0.05,
+      3.6, 4.4, 0.1, hexColor('#fdf6e3'), { ry: heading + Math.PI / 2 + Math.sin(time * 0.9) * 0.08, emissive: 0.38 });
+    b.box(sx, y + 4.5 + bob, sz, 1.15, 1.15, 0.14, hexColor('#c93b30'),
+      { ry: heading + Math.PI / 2, emissive: 0.15 });
+  }
+  b.cone(x, y + 7.5 + bob, z, 0.5, 1.1, hexColor('#2e7d7b'), 4, { rz: Math.PI / 2.4 });
+}
+
+export function drawGull(b, x, y, z, heading, time) {
+  const flap = Math.sin(time * 9 + x * 0.4) * 0.65;
+  b.box(x, y, z, 0.34, 0.26, 0.95, hexColor('#ffffff'), { ry: heading });
+  b.box(x + Math.sin(heading) * 0.55, y + 0.1, z + Math.cos(heading) * 0.55,
+    0.3, 0.3, 0.34, hexColor('#ffffff'), { ry: heading });
+  b.cone(x + Math.sin(heading) * 0.85, y + 0.05, z + Math.cos(heading) * 0.85,
+    0.1, 0.42, hexColor('#f2a03c'), 5, { rx: Math.PI / 2 });
+  for (const side of [-1, 1]) {
+    b.box(x + Math.cos(heading) * side * 0.85, y + flap * 0.35, z - Math.sin(heading) * side * 0.85,
+      1.55, 0.07, 0.5, hexColor('#eef3f7'), { ry: heading, rz: side * flap });
+  }
+}
+
+export function drawStarShard(b, x, y, z, time) {
+  const spin = time * 2.2;
+  const bob = Math.sin(time * 2.6 + x) * 0.22;
+  b.cone(x, y + 0.75 + bob, z, 0.42, 1.05, hexColor('#7fe3e0'), 5, { ry: spin, emissive: 0.95 });
+  b.cone(x, y + 0.75 + bob, z, 0.42, 1.05, hexColor('#4fc9d8'), 5,
+    { ry: spin, rx: Math.PI, emissive: 0.8 });
+  b.disc(x, y + 0.08, z, 0.55, hexColor('#2c5a4a'), 10, 0.25);
+}
+
+export function drawLanternPost(b, x, y, z, lit, time) {
+  b.cylinder(x, y, z, 0.3, 0.45, 2.6, hexColor('#6f675e'), 8);
+  b.cylinder(x, y + 2.6, z, 0.85, 1.0, 0.35, hexColor('#9a9186'), 8);
+  const flame = lit ? 1.35 + Math.sin(time * 7 + x) * 0.18 : 0.05;
+  b.sphere(x, y + 3.55, z, 0.62, lit ? hexColor('#ffb03a') : hexColor('#8d857b'),
+    { rings: 6, segments: 10, emissive: flame });
+  b.cone(x, y + 4.25, z, 1.05, 0.8, hexColor('#2e7d7b'), 8);
+}
