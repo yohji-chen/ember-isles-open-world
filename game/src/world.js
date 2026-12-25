@@ -183,8 +183,17 @@ export function buildTerrain(builder) {
       const c = groundColor(cx, cz, hc, slope);
       const a = [x, h00, z], b = [x + step, h10, z];
       const d = [x, h01, z + step], e = [x + step, h11, z + step];
-      builder.tri(a, d, b, c);
-      builder.tri(b, d, e, c);
+      // Smooth vertex normals from the heightfield gradient: hills shade
+      // as rolling forms instead of giant flat triangles.
+      const nrm = (gx, gz) => {
+        const e2 = step * 0.5;
+        return [-(heightAt(gx + e2, gz) - heightAt(gx - e2, gz)) / step, 1,
+          -(heightAt(gx, gz + e2) - heightAt(gx, gz - e2)) / step];
+      };
+      const na = nrm(x, z), nb = nrm(x + step, z);
+      const nd = nrm(x, z + step), ne = nrm(x + step, z + step);
+      builder.triN(a, d, b, na, nd, nb, c);
+      builder.triN(b, d, e, nb, nd, ne, c);
     }
   }
 }

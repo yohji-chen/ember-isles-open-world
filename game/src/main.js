@@ -38,8 +38,8 @@ const sailsMesh = scenery.sails.build(gl);
 // ring-grid once and bob it as a whole with a translucent material.
 function buildWater() {
   const b = new GeometryBuilder();
-  const rings = 34, segs = 80, R = 330;
-  const cA = hexColor('#256f96'), cB = hexColor('#2a84ac');
+  const rings = 52, segs = 110, R = 330;
+  const cA = hexColor('#2a7fa8'), cB = hexColor('#2f8ab2');
   for (let r = 0; r < rings; r++) {
     const r0 = (r / rings) * R, r1 = ((r + 1) / rings) * R;
     for (let s = 0; s < segs; s++) {
@@ -66,7 +66,7 @@ const clouds = [];
     const s = crng.range(7, 15);
     for (let k = 0; k < 5; k++) {
       b.sphere(cx + crng.range(-s, s), cy + crng.range(-1.5, 1.5), cz + crng.range(-s * 0.4, s * 0.4),
-        crng.range(s * 0.4, s * 0.68), hexColor('#ffffff'), { rings: 6, segments: 10, scaleY: 0.52, emissive: 0.58 });
+        crng.range(s * 0.4, s * 0.68), hexColor('#ffffff'), { rings: 5, segments: 8, scaleY: 0.52, emissive: 0.58 });
     }
     clouds.push({ x: cx, z: cz });
   }

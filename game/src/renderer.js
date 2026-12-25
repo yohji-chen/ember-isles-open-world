@@ -32,10 +32,21 @@ uniform vec3 uCameraPos;
 uniform float uAlpha;
 void main() {
   vec3 n = normalize(vNormal);
-  float diff = max(dot(n, uSunDir), 0.0);
+  // Half-Lambert wrap: light bleeds a little around silhouettes, so
+  // curved/chamfered forms shade in a gradient instead of snapping
+  // between flat lit/unlit facets (the old "big block" look).
+  float wrap = clamp(dot(n, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+  float diff = pow(wrap, 1.7);
   float hemi = 0.5 + 0.5 * n.y;
   vec3 light = uAmbient * (0.75 + 0.45 * hemi) + uSunColor * diff;
   vec3 col = vColor.rgb * light + vColor.rgb * vColor.a;
+  // Warm rim light separates models from the background at glancing
+  // angles; a whisper of sun specular gives roofs/water a sheen.
+  vec3 viewDir = normalize(uCameraPos - vWorld);
+  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+  col += uSunColor * rim * 0.10;
+  vec3 halfVec = normalize(uSunDir + viewDir);
+  col += uSunColor * pow(max(dot(n, halfVec), 0.0), 42.0) * 0.07;
   // Gentle saturation + warmth lift: flat-shaded colours read vivid
   // instead of washed out, without touching the palette itself.
   float luma = dot(col, vec3(0.299, 0.587, 0.114));

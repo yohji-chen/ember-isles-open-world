@@ -27,22 +27,104 @@ const C = {
 function house(b, x, z, ry, scale, wall, roof) {
   const y = heightAt(x, z);
   const w = 6.4 * scale, d = 5.4 * scale, h = 3.6 * scale;
-  b.box(x, y + h / 2, z, w, h, d, wall, { ry });
-  // Timber corner posts and a stone footing give houses a built look.
-  b.box(x, y + 0.35, z, w + 0.3, 0.7, d + 0.3, C.stone, { ry });
-  b.roof(x, y + h, z, w + 1.1, 2.3 * scale, d + 1.1, roof, ry);
-  const fx = Math.sin(ry), fz = Math.cos(ry);
-  const doorX = x + fx * (d / 2 + 0.06), doorZ = z + fz * (d / 2 + 0.06);
-  b.box(doorX, y + 1.15 * scale, doorZ, 1.1 * scale, 2.3 * scale, 0.14, C.door, { ry });
-  for (const side of [-1, 1]) {
-    const wx = x + Math.cos(ry) * side * w * 0.28 + fx * (d / 2 + 0.06);
-    const wz = z - Math.sin(ry) * side * w * 0.28 + fz * (d / 2 + 0.06);
-    b.box(wx, y + 2.1 * scale, wz, 1.0 * scale, 1.0 * scale, 0.14, C.windowGlow, { ry, emissive: 0.55 });
-    b.box(wx, y + 2.1 * scale, wz, 1.16 * scale, 0.16, 0.18, C.timber, { ry });
+  // Local frame: lx across the facade, lz out of the front door.
+  const L = (lx, ly, lz) => [
+    x + lx * Math.cos(ry) + lz * Math.sin(ry), y + ly,
+    z - lx * Math.sin(ry) + lz * Math.cos(ry)];
+  const boxAt = (lx, ly, lz, bw, bh, bd, color, opts = {}) => {
+    const [wx, wy, wz] = L(lx, ly, lz);
+    b.box(wx, wy, wz, bw, bh, bd, color, { ry, ...opts });
+  };
+  // Tapered stone footing + chamfered plaster walls.
+  b.frustum(x, y + 0.4, z, w + 0.55, d + 0.55, w + 0.25, d + 0.25, 0.85, C.stone, { ry });
+  b.box(x, y + h / 2 + 0.3, z, w, h, d, wall, { ry });
+  // Half-timbered frame: corner posts, sill and top beams front/back,
+  // diagonal braces — the facade stops being one flat slab.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    boxAt(sx * (w / 2 - 0.14), h / 2 + 0.3, sz * (d / 2 - 0.14),
+      0.34 * scale, h, 0.34 * scale, C.timber);
   }
-  // Chimney with a cap.
+  for (const sz of [-1, 1]) {
+    boxAt(0, 0.95 * scale, sz * (d / 2 + 0.05), w - 0.2, 0.3 * scale, 0.16, C.timber);
+    boxAt(0, h + 0.12, sz * (d / 2 + 0.05), w - 0.2, 0.34 * scale, 0.16, C.timber);
+    for (const sx of [-1, 1]) {
+      boxAt(sx * w * 0.36, 1.75 * scale, sz * (d / 2 + 0.05),
+        0.22 * scale, 1.7 * scale, 0.14, C.timber, { rz: sx * 0.6 });
+    }
+  }
+  b.roof(x, y + h + 0.3, z, w + 1.15, 2.35 * scale, d + 1.15, roof, ry);
+  // Arched plank door with frame, knob, stone step and a little porch.
+  boxAt(0, 1.32 * scale, d / 2 + 0.1, 1.42 * scale, 2.75 * scale, 0.18, C.timber);
+  boxAt(0, 1.28 * scale, d / 2 + 0.16, 1.12 * scale, 2.5 * scale, 0.16, C.door);
+  for (const px of [-0.28, 0, 0.28]) {
+    boxAt(px * scale, 1.28 * scale, d / 2 + 0.26, 0.07, 2.3 * scale, 0.05, C.darkWood);
+  }
+  {
+    const [kx, ky, kz] = L(0.4 * scale, 1.3 * scale, d / 2 + 0.32);
+    b.sphere(kx, ky, kz, 0.09 * scale, C.roofGold, { rings: 4, segments: 7, emissive: 0.3 });
+    const [ax, ay, az] = L(0, 2.62 * scale, d / 2 + 0.14);
+    b.cylinder(ax, ay, az, 0.72 * scale, 0.72 * scale, 0.2, C.timber, 10,
+      { ry, rx: Math.PI / 2 });
+  }
+  boxAt(0, 0.16, d / 2 + 0.75, 1.9 * scale, 0.32, 1.1, C.stone);
+  for (const sx of [-1, 1]) {
+    const [px, py, pz] = L(sx * 1.15 * scale, 0, d / 2 + 1.05);
+    b.cylinder(px, py + 0.2, pz, 0.11, 0.14, 2.9 * scale, C.timber, 7);
+  }
+  {
+    const [px, py, pz] = L(0, 3.05 * scale, d / 2 + 0.62);
+    b.roof(px, py, pz, 3.1 * scale, 0.75 * scale, 1.9, roof, ry + Math.PI / 2);
+  }
+  // Windows: glowing pane, timber frame, cross mullions, sill, flower box.
+  const windowAt = (lx, ly, lz, facing) => {
+    const rot = facing === 'front' || facing === 'back' ? ry : ry + Math.PI / 2;
+    const put = (ox, oy, oz, bw, bh, bd, color, opts = {}) => {
+      const [wx, wy, wz] = L(lx + ox, ly + oy, lz + oz);
+      b.box(wx, wy, wz, bw, bh, bd, color, { ry: rot, ...opts });
+    };
+    const out = facing === 'front' ? 1 : facing === 'back' ? -1 : 0;
+    const side = facing === 'left' ? -1 : facing === 'right' ? 1 : 0;
+    const fx = out, fz = side; // offset dir in local frame (lz, lx)
+    const at = (dist, oy, along, bw, bh, bd, color, opts) => {
+      const [wx, wy, wz] = L(lx + side * dist + (side ? 0 : along),
+        ly + oy, lz + out * dist + (out ? 0 : along));
+      b.box(wx, wy, wz, bw, bh, bd, color, { ry: rot, ...opts });
+    };
+    at(0.1, 0, 0, 1.2 * scale, 1.3 * scale, 0.16, C.timber);
+    at(0.17, 0, 0, 1.0 * scale, 1.12 * scale, 0.12, C.windowGlow, { emissive: 0.55 });
+    at(0.24, 0, 0, 0.09, 1.12 * scale, 0.06, C.timber);
+    at(0.24, 0, 0, 1.0 * scale, 0.09, 0.06, C.timber);
+    at(0.22, -0.72 * scale, 0, 1.35 * scale, 0.16, 0.34, C.timber);
+    at(0.3, -0.92 * scale, 0, 1.25 * scale, 0.3 * scale, 0.42, C.darkWood);
+    for (let i = -1; i <= 1; i++) {
+      const [wx, wy, wz] = L(lx + side * 0.34 + (side ? 0 : i * 0.38 * scale),
+        ly - 0.68 * scale, lz + out * 0.34 + (out ? 0 : i * 0.38 * scale));
+      b.sphere(wx, wy, wz, 0.17 * scale,
+        [C.blossom, C.roofRed, C.wheat][i + 1], { rings: 4, segments: 7, emissive: 0.15 });
+    }
+  };
+  windowAt(-w * 0.3, 2.25 * scale, d / 2, 'front');
+  windowAt(w * 0.3, 2.25 * scale, d / 2, 'front');
+  windowAt(-w * 0.28, 2.25 * scale, -d / 2, 'back');
+  windowAt(w * 0.28, 2.25 * scale, -d / 2, 'back');
+  windowAt(-w / 2, 2.25 * scale, 0, 'left');
+  windowAt(w / 2, 2.25 * scale, 0, 'right');
+  // Round attic window in the front gable.
+  {
+    const [gx, gy, gz] = L(0, h + 1.25 * scale, (d + 1.15) / 2 - 0.55);
+    b.cylinder(gx, gy, gz, 0.42 * scale, 0.42 * scale, 0.18, C.windowGlow, 12,
+      { ry, rx: Math.PI / 2, emissive: 0.6 });
+    b.cylinder(gx, gy, gz, 0.52 * scale, 0.52 * scale, 0.1, C.timber, 12,
+      { ry, rx: Math.PI / 2 });
+  }
+  // Chimney with cap slab and a wisp of storybook smoke.
   const cx = x + Math.cos(ry) * w * 0.3, cz = z - Math.sin(ry) * w * 0.3;
-  b.box(cx, y + h + 1.9 * scale, cz, 0.8, 1.9 * scale, 0.8, C.stoneDark, { ry });
+  b.box(cx, y + h + 2.0 * scale, cz, 0.85, 2.1 * scale, 0.85, C.stoneDark, { ry });
+  b.box(cx, y + h + 3.1 * scale, cz, 1.15, 0.28, 1.15, C.stone, { ry });
+  for (let i = 0; i < 3; i++) {
+    b.sphere(cx + i * 0.35, y + h + 3.7 * scale + i * 0.75, cz - i * 0.2,
+      0.42 + i * 0.22, hexColor('#f4f1ea'), { rings: 5, segments: 8, emissive: 0.5, scaleY: 0.8 });
+  }
   return { x, z, r: Math.max(w, d) * 0.62 };
 }
 
@@ -50,25 +132,68 @@ function tree(b, x, z, rng, kind) {
   const y = heightAt(x, z);
   if (y < 0.7) return;
   const s = rng.range(0.8, 1.5);
-  b.cylinder(x, y - 0.2, z, 0.22 * s, 0.34 * s, 2.2 * s, C.trunk, 6);
+  // Tapered trunk with root flare and angled branches into the canopy.
+  b.cylinder(x, y - 0.25, z, 0.2 * s, 0.42 * s, 2.4 * s, C.trunk, 7);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rng.range(0, 1);
+    b.cone(x + Math.cos(a) * 0.42 * s, y - 0.15, z + Math.sin(a) * 0.42 * s,
+      0.2 * s, 0.85 * s, shadeColor(C.trunk, 0.9), 5,
+      { rz: Math.cos(a) * 0.7, rx: -Math.sin(a) * 0.7 });
+  }
   if (kind === 'pine') {
-    b.cone(x, y + 1.6 * s, z, 1.9 * s, 3.4 * s, C.pine, 8);
-    b.cone(x, y + 3.4 * s, z, 1.35 * s, 2.8 * s, shadeColor(C.pine, 1.12), 8);
-    b.cone(x, y + 5.0 * s, z, 0.85 * s, 2.2 * s, shadeColor(C.pine, 1.24), 8);
+    // Four drooping tiers, each a wide cone over a skirt disc.
+    const tiers = [[2.05, 2.6, 1.5], [1.65, 2.4, 3.1], [1.2, 2.2, 4.6], [0.72, 1.9, 6.0]];
+    tiers.forEach(([r, hgt, base], i) => {
+      const col = shadeColor(C.pine, 0.92 + i * 0.11);
+      b.cone(x, y + base * s, z, r * s, hgt * s, col, 9);
+      b.cylinder(x, y + (base - 0.12) * s, z, r * 0.82 * s, r * 1.02 * s, 0.34 * s,
+        shadeColor(col, 0.88), 9);
+    });
+    b.sphere(x, y + 7.95 * s, z, 0.22 * s, shadeColor(C.pine, 1.35),
+      { rings: 4, segments: 7, scaleY: 1.5 });
   } else {
     const leaf = kind === 'blossom' ? C.blossom : kind === 'autumn' ? C.autumn
       : rng.chance(0.5) ? C.leaf : C.leafDark;
-    b.sphere(x, y + 3.3 * s, z, 1.55 * s, leaf, { rings: 5, segments: 8 });
-    b.sphere(x + 0.95 * s, y + 2.65 * s, z + 0.45 * s, 1.05 * s, shadeColor(leaf, 1.1), { rings: 5, segments: 8 });
-    b.sphere(x - 0.9 * s, y + 2.85 * s, z - 0.5 * s, 0.95 * s, shadeColor(leaf, 0.92), { rings: 5, segments: 8 });
+    for (let i = 0; i < 3; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      b.cylinder(x, y + 1.9 * s, z, 0.09 * s, 0.16 * s, 1.7 * s, C.trunk, 6,
+        { rz: Math.cos(a) * 0.75, rx: -Math.sin(a) * 0.75 });
+    }
+    // Five-lobed canopy: one crown, three shoulders at varied heights and
+    // shades — a cloud silhouette, not a lollipop ball.
+    const lobes = [
+      [0, 3.75, 0, 1.5, 1.06], [1.05, 3.0, 0.5, 1.02, 1.14],
+      [-1.0, 3.2, -0.55, 0.95, 0.94], [-0.55, 2.9, 0.95, 0.88, 1.1],
+      [0.1, 4.55, -0.2, 0.9, 1.18],
+    ];
+    for (const [ox, oy, oz, r, shade] of lobes) {
+      b.sphere(x + ox * s, y + oy * s, z + oz * s, r * s, shadeColor(leaf, shade),
+        { rings: 4, segments: 6, scaleY: 0.92 });
+    }
+    if (kind === 'blossom') {
+      for (let i = 0; i < 5; i++) {
+        const a = rng.range(0, Math.PI * 2);
+        b.sphere(x + Math.cos(a) * 1.5 * s, y + rng.range(2.6, 4.2) * s,
+          z + Math.sin(a) * 1.5 * s, 0.34 * s, hexColor('#f8c8da'),
+          { rings: 4, segments: 7, emissive: 0.22 });
+      }
+    }
   }
 }
 
 function lampPost(b, x, z) {
   const y = heightAt(x, z);
-  b.cylinder(x, y, z, 0.09, 0.13, 3.1, C.darkWood, 6);
-  b.box(x, y + 3.35, z, 0.55, 0.65, 0.55, C.windowGlow, { emissive: 0.9 });
-  b.cone(x, y + 3.68, z, 0.55, 0.45, C.darkWood, 4);
+  b.frustum(x, y + 0.3, z, 0.85, 0.85, 0.55, 0.55, 0.6, C.stone);
+  b.cylinder(x, y + 0.4, z, 0.08, 0.14, 2.9, C.darkWood, 7);
+  b.cylinder(x, y + 2.55, z, 0.2, 0.2, 0.14, C.roofGold, 8, { emissive: 0.25 });
+  // Caged lantern: corner posts, glowing core, pagoda cap, finial.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.box(x + sx * 0.3, y + 3.5, z + sz * 0.3, 0.09, 0.85, 0.09, C.darkWood);
+  }
+  b.sphere(x, y + 3.5, z, 0.34, C.windowGlow, { rings: 6, segments: 9, emissive: 1.0, scaleY: 1.2 });
+  b.box(x, y + 3.06, z, 0.78, 0.12, 0.78, C.darkWood);
+  b.cone(x, y + 3.95, z, 0.68, 0.55, C.roofTeal, 8);
+  b.sphere(x, y + 4.58, z, 0.13, C.roofGold, { rings: 4, segments: 7, emissive: 0.4 });
 }
 
 export function buildScenery() {
@@ -93,17 +218,34 @@ export function buildScenery() {
   }
   // Plaza well, market stalls and bunting poles.
   const vy = heightAt(v.x, v.z);
-  solid.cylinder(v.x, vy, v.z, 2.2, 2.5, 1.1, C.stone, 12);
-  solid.cylinder(v.x, vy + 0.9, v.z, 1.9, 1.9, 0.25, hexColor('#3d7ea6'), 12, { emissive: 0.12 });
-  for (const sx of [-2.2, 2.2]) solid.box(v.x + sx, vy + 2.2, v.z, 0.28, 3.4, 0.28, C.timber);
-  solid.roof(v.x, vy + 3.9, v.z, 6.4, 1.7, 5.2, C.roofRed, Math.PI / 2);
+  solid.cylinder(v.x, vy, v.z, 2.2, 2.55, 1.15, C.stone, 14);
+  solid.cylinder(v.x, vy + 1.05, v.z, 2.42, 2.42, 0.3, C.stoneDark, 14);
+  solid.cylinder(v.x, vy + 0.92, v.z, 1.9, 1.9, 0.22, hexColor('#3d7ea6'), 14, { emissive: 0.12 });
+  for (const sx of [-2.2, 2.2]) {
+    solid.cylinder(v.x + sx, vy, v.z, 0.17, 0.22, 4.1, C.timber, 8);
+    solid.sphere(v.x + sx, vy + 4.2, v.z, 0.24, C.roofGold, { rings: 4, segments: 7 });
+  }
+  solid.cylinder(v.x - 2.2, vy + 3.35, v.z, 0.13, 0.13, 4.4, C.darkWood, 7, { rz: Math.PI / 2 });
+  solid.cylinder(v.x, vy + 2.15, v.z, 0.42, 0.34, 0.62, C.timber, 9);
+  solid.cylinder(v.x, vy + 2.72, v.z, 0.05, 0.05, 0.65, C.darkWood, 5);
+  solid.roof(v.x, vy + 4.05, v.z, 6.6, 1.8, 5.4, C.roofRed, Math.PI / 2);
   addCollider(v.x, v.z, 3);
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 + 0.7;
     const sx = v.x + Math.cos(a) * 11, sz = v.z + Math.sin(a) * 10;
     const sy = heightAt(sx, sz);
-    solid.box(sx, sy + 0.9, sz, 3.6, 1.8, 2.2, C.timber, { ry: -a });
-    solid.roof(sx, sy + 2.5, sz, 4.4, 1.1, 3.2, roofs[i % 4], -a + Math.PI / 2);
+    solid.frustum(sx, sy + 0.85, sz, 3.7, 2.3, 3.4, 2.05, 1.7, C.timber, { ry: -a });
+    solid.box(sx, sy + 1.78, sz, 3.95, 0.18, 2.55, C.darkWood, { ry: -a });
+    for (const px of [-1.85, 1.85]) for (const pz of [-1.25, 1.25]) {
+      solid.cylinder(sx + Math.cos(a) * px + Math.sin(a) * pz, sy,
+        sz - Math.sin(a) * px + Math.cos(a) * pz, 0.09, 0.12, 3.3, C.darkWood, 6);
+    }
+    solid.roof(sx, sy + 2.95, sz, 4.7, 1.15, 3.5, roofs[i % 4], -a + Math.PI / 2);
+    for (let stripe = -2; stripe <= 2; stripe++) {
+      if (stripe % 2) continue;
+      solid.box(sx + Math.sin(a) * stripe * 0.62, sy + 3.62, sz + Math.cos(a) * stripe * 0.62,
+        0.55, 0.1, 3.55, C.white, { ry: -a, rz: 0.0 });
+    }
     for (let k = 0; k < 5; k++) {
       solid.sphere(sx + rng.range(-1.3, 1.3), sy + 2.0, sz + rng.range(-0.7, 0.7), 0.32,
         [C.ember, C.wheat, C.blossom, C.crystal][k % 4], { rings: 4, segments: 6 });
@@ -122,19 +264,56 @@ export function buildScenery() {
     solid.cylinder(lh.x, ly + i * 3.6, lh.z, 2.6 - i * 0.15, 2.8 - i * 0.15, 3.6,
       i % 2 ? C.red : C.white, 14);
   }
-  solid.cylinder(lh.x, ly + 28.8, lh.z, 2.4, 2.4, 0.5, C.stoneDark, 14);
-  glow.cylinder(lh.x, ly + 29.3, lh.z, 1.6, 1.6, 2.6, C.windowGlow, 10, { emissive: 1.6 });
-  solid.cone(lh.x, ly + 31.9, lh.z, 2.3, 2.6, C.roofTeal, 12);
+  solid.cylinder(lh.x, ly + 28.8, lh.z, 2.55, 2.3, 0.55, C.stoneDark, 16);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    solid.cylinder(lh.x + Math.cos(a) * 2.42, ly + 29.3, lh.z + Math.sin(a) * 2.42,
+      0.05, 0.05, 1.0, C.darkWood, 5);
+  }
+  solid.cylinder(lh.x, ly + 30.22, lh.z, 2.48, 2.48, 0.09, C.darkWood, 16, { cap: false });
+  glow.cylinder(lh.x, ly + 29.35, lh.z, 1.55, 1.55, 2.5, C.windowGlow, 12, { emissive: 1.6 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    solid.box(lh.x + Math.cos(a) * 1.58, ly + 30.6, lh.z + Math.sin(a) * 1.58,
+      0.14, 2.6, 0.14, C.darkWood, { ry: -a });
+  }
+  solid.cone(lh.x, ly + 31.85, lh.z, 2.35, 2.7, C.roofTeal, 14);
+  solid.sphere(lh.x, ly + 34.75, lh.z, 0.34, C.roofGold, { rings: 5, segments: 8, emissive: 0.5 });
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.25 + 0.5, wy2 = ly + 5 + i * 5.2, wr = 2.78 - (5 + i * 5.2) * 0.042;
+    glow.box(lh.x + Math.cos(a) * wr, wy2, lh.z + Math.sin(a) * wr, 0.72, 1.05, 0.72,
+      C.windowGlow, { ry: -a, emissive: 0.75 });
+    solid.box(lh.x + Math.cos(a) * (wr + 0.06), wy2 + 0.68, lh.z + Math.sin(a) * (wr + 0.06),
+      0.95, 0.2, 0.95, C.stoneDark, { ry: -a });
+  }
+  solid.box(lh.x, ly + 1.7, lh.z + 2.85, 1.5, 3.4, 0.35, C.door);
+  solid.cylinder(lh.x, ly + 3.4, lh.z + 2.85, 0.78, 0.78, 0.36, C.timber, 10, { rx: Math.PI / 2 });
+  for (let i = 0; i < 7; i++) {
+    const a = rng.range(0, Math.PI * 2), r = rng.range(4.5, 8);
+    const rx2 = lh.x + Math.cos(a) * r, rz2 = lh.z + Math.sin(a) * r;
+    solid.rock(rx2, heightAt(rx2, rz2) + 0.4, rz2, rng.range(0.9, 1.9), C.rock, { seed: i * 7.3 });
+  }
   house(solid, lh.x - 9, lh.z + 6, 0.7, 0.9, C.plaster, C.roofTeal);
   addCollider(lh.x, lh.z, 3.4);
 
   // ---- Wheatwhistle Windmill (sails animate separately). ----
   const wm = landmark('windmill');
   const wy = heightAt(wm.x, wm.z);
-  solid.cylinder(wm.x, wy, wm.z, 3.3, 4.7, 16.5, C.plasterPink, 12);
-  solid.cone(wm.x, wy + 16.5, wm.z, 4.4, 4.0, C.roofGold, 12);
-  solid.box(wm.x, wy + 1.6, wm.z + 4.2, 1.6, 3.2, 0.3, C.door);
-  solid.box(wm.x + 2.7, wy + 10.5, wm.z + 2.3, 1.1, 1.1, 0.3, C.windowGlow, { ry: 0.7, emissive: 0.6 });
+  solid.frustum(wm.x, wy + 0.7, wm.z, 10.6, 10.6, 9.4, 9.4, 1.5, C.stone);
+  solid.cylinder(wm.x, wy + 0.8, wm.z, 3.25, 4.7, 15.9, C.plasterPink, 16);
+  solid.cylinder(wm.x, wy + 8.2, wm.z, 4.05, 4.2, 0.42, C.timber, 16);
+  solid.cylinder(wm.x, wy + 16.35, wm.z, 3.85, 3.6, 0.5, C.timber, 16);
+  solid.cone(wm.x, wy + 16.7, wm.z, 4.45, 4.1, C.roofGold, 16);
+  solid.sphere(wm.x, wy + 21.0, wm.z, 0.42, C.roofRed, { rings: 5, segments: 8, emissive: 0.3 });
+  solid.box(wm.x, wy + 1.75, wm.z + 4.35, 1.7, 3.5, 0.35, C.door);
+  solid.cylinder(wm.x, wy + 3.5, wm.z + 4.35, 0.88, 0.88, 0.36, C.timber, 10, { rx: Math.PI / 2 });
+  for (const [wa, wh] of [[0.7, 10.5], [2.4, 12.6], [-0.9, 6.2], [3.6, 8.8]]) {
+    const wr = 4.7 - wh * 0.088;
+    solid.box(wm.x + Math.sin(wa) * wr, wy + wh, wm.z + Math.cos(wa) * wr,
+      1.25, 1.45, 1.25, C.timber, { ry: wa });
+    solid.box(wm.x + Math.sin(wa) * (wr + 0.1), wy + wh, wm.z + Math.cos(wa) * (wr + 0.1),
+      1.0, 1.2, 1.0, C.windowGlow, { ry: wa, emissive: 0.6 });
+  }
   addCollider(wm.x, wm.z, 4.8);
   const sails = new GeometryBuilder();
   for (let i = 0; i < 4; i++) {
@@ -142,6 +321,14 @@ export function buildScenery() {
     sails.box(Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0, 9.4, 0.36, 0.2, C.timber, { rz: a });
     sails.box(Math.cos(a) * 7.8 - Math.sin(a) * 1.3, Math.sin(a) * 7.8 + Math.cos(a) * 1.3, 0.12,
       5.6, 2.4, 0.1, C.sail, { rz: a });
+    // Lattice frame over the cloth so sails read as built, not slabs.
+    for (let bar = -2; bar <= 2; bar++) {
+      sails.box(Math.cos(a) * (7.8 + bar * 1.25) - Math.sin(a) * 1.3,
+        Math.sin(a) * (7.8 + bar * 1.25) + Math.cos(a) * 1.3, 0.22,
+        0.16, 2.55, 0.08, C.timber, { rz: a });
+    }
+    sails.box(Math.cos(a) * 7.8 - Math.sin(a) * 2.45, Math.sin(a) * 7.8 + Math.cos(a) * 2.45, 0.22,
+      5.7, 0.18, 0.08, C.timber, { rz: a });
   }
   sails.sphere(0, 0, 0.3, 0.8, C.roofRed, { rings: 5, segments: 8 });
 
@@ -151,7 +338,19 @@ export function buildScenery() {
   solid.box(fm.x - 10, fy + 3, fm.z - 4, 11, 6, 8, C.red, { ry: 0.2 });
   solid.roof(fm.x - 10, fy + 6, fm.z - 4, 12.4, 3.6, 9.4, C.darkWood, 0.2);
   solid.box(fm.x - 10, fy + 2.2, fm.z + 0.2, 3.4, 4.4, 0.3, C.white, { ry: 0.2 });
+  for (const diag of [-1, 1]) {
+    solid.box(fm.x - 10, fy + 2.2, fm.z + 0.42, 0.42, 5.4, 0.14, C.red,
+      { ry: 0.2, rz: diag * 0.66 });
+  }
+  solid.box(fm.x - 10, fy + 5.1, fm.z + 0.25, 1.5, 1.5, 0.28, C.windowGlow, { ry: 0.2, emissive: 0.5 });
+  solid.cylinder(fm.x - 18.5, fy, fm.z - 6, 2.3, 2.5, 11.5, hexColor('#c8cdd2'), 14);
+  solid.cone(fm.x - 18.5, fy + 11.5, fm.z - 6, 2.65, 2.6, C.roofRed, 14);
+  for (let band = 1; band <= 3; band++) {
+    solid.cylinder(fm.x - 18.5, fy + band * 3.1, fm.z - 6, 2.52 - band * 0.05,
+      2.52 - band * 0.05, 0.22, C.stoneDark, 14, { cap: false });
+  }
   addCollider(fm.x - 10, fm.z - 4, 7);
+  addCollider(fm.x - 18.5, fm.z - 6, 2.9);
   for (let row = 0; row < 7; row++) {
     for (let col = 0; col < 12; col++) {
       const cx = fm.x - 2 + col * 2.1, cz = fm.z - 8 + row * 2.6;
@@ -207,6 +406,34 @@ export function buildScenery() {
   tower(cs.x - 15, cs.z + 12, 13, true);
   tower(cs.x + 15, cs.z + 12, 28, false);
   solid.box(cs.x, cy + 5.5, cs.z - 10, 26, 11, 3.4, C.stone);
+  for (let i = 0; i < 11; i++) {
+    solid.box(cs.x - 12 + i * 2.4, cy + 11.7, cs.z - 10, 1.5, 1.5, 3.0, C.stoneDark);
+    solid.box(cs.x - 15, cy + 9.7, cs.z - 8 + i * 1.9, 3.0, 1.5, 1.3, C.stoneDark);
+    solid.box(cs.x + 15, cy + 9.7, cs.z - 8 + i * 1.9, 3.0, 1.5, 1.3, C.stone);
+  }
+  for (const courseY of [3.2, 6.4]) {
+    solid.box(cs.x, cy + courseY, cs.z - 8.15, 26.2, 0.5, 0.35, C.stoneDark);
+    solid.box(cs.x - 13.15, cy + courseY, cs.z + 1, 0.35, 0.5, 19.2, C.stoneDark);
+    solid.box(cs.x + 13.15, cy + courseY, cs.z + 1, 0.35, 0.5, 19.2, C.stoneDark);
+  }
+  // Arched gate in the south wall: dark mouth, stone surround, portcullis bars.
+  solid.box(cs.x, cy + 3.1, cs.z + 12, 5.6, 6.2, 3.9, hexColor('#2c2430'));
+  solid.cylinder(cs.x, cy + 6.2, cs.z + 12, 2.8, 2.8, 3.9, hexColor('#2c2430'), 12, { rx: Math.PI / 2 });
+  for (const gx of [-2.2, -1.1, 0, 1.1, 2.2]) {
+    solid.box(cs.x + gx, cy + 4.6, cs.z + 13.6, 0.22, 5.6, 0.22, C.stoneDark);
+  }
+  solid.box(cs.x, cy + 7.6, cs.z + 13.6, 6.4, 0.6, 0.5, C.stoneDark);
+  for (let i = 0; i < 16; i++) {
+    const ix = cs.x + rng.range(-16, 16), iz = cs.z + rng.range(-12, 14);
+    if (Math.abs(ix - cs.x) < 6 && Math.abs(iz - cs.z) < 6) continue;
+    solid.sphere(ix, heightAt(ix, iz) + rng.range(1.5, 6.5), iz, rng.range(0.9, 1.8),
+      rng.chance(0.5) ? C.leafDark : C.leaf, { rings: 5, segments: 8, scaleY: 0.75 });
+  }
+  for (let i = 0; i < 10; i++) {
+    const rx3 = cs.x + rng.range(-22, 22), rz3 = cs.z + rng.range(-18, 20);
+    solid.rock(rx3, heightAt(rx3, rz3) + 0.35, rz3, rng.range(0.7, 1.7), C.stone,
+      { seed: i * 3.7 });
+  }
   solid.box(cs.x - 15, cy + 4.5, cs.z + 1, 3.4, 9, 19, C.stone);
   solid.box(cs.x + 15, cy + 4.5, cs.z + 1, 3.4, 9, 19, C.stoneDark);
   solid.box(cs.x - 7.5, cy + 4, cs.z + 12, 12, 8, 3.4, C.stone);
@@ -225,9 +452,18 @@ export function buildScenery() {
   // ---- Shrine of Tides: torii-like gate and crystal. ----
   const sh = landmark('shrine');
   const shy = heightAt(sh.x, sh.z);
-  for (const sx of [-3.4, 3.4]) solid.cylinder(sh.x + sx, shy, sh.z, 0.42, 0.5, 7.2, C.red, 8);
-  solid.box(sh.x, shy + 7.4, sh.z, 10.5, 0.8, 1.0, C.red);
-  solid.box(sh.x, shy + 5.9, sh.z, 8.6, 0.55, 0.8, C.red);
+  for (const sx of [-3.4, 3.4]) {
+    solid.cylinder(sh.x + sx, shy - 0.3, sh.z, 0.4, 0.58, 7.5, C.red, 10);
+    solid.frustum(sh.x + sx, shy + 0.25, sh.z, 1.5, 1.5, 1.1, 1.1, 0.55, C.stone);
+    solid.cylinder(sh.x + sx, shy + 5.55, sh.z, 0.52, 0.52, 0.35, C.roofGold, 10, { emissive: 0.2 });
+  }
+  solid.box(sh.x, shy + 7.45, sh.z, 7.6, 0.85, 1.05, C.red);
+  for (const sx of [-1, 1]) {
+    solid.box(sh.x + sx * 4.9, shy + 7.85, sh.z, 3.4, 0.8, 1.0, C.red, { rz: sx * 0.16 });
+  }
+  solid.box(sh.x, shy + 5.95, sh.z, 8.6, 0.55, 0.8, C.red);
+  solid.box(sh.x, shy + 6.7, sh.z, 0.7, 1.0, 0.7, C.red);
+  for (const sx of [-5.6, 5.6]) lampPost(solid, sh.x + sx, sh.z + 2.5);
   solid.cylinder(sh.x, shy, sh.z - 7, 3.4, 4.0, 1.0, C.stone, 12);
   glow.cone(sh.x, shy + 1.0, sh.z - 7, 1.25, 4.6, C.crystal, 6, { emissive: 0.9 });
   glow.cone(sh.x + 2.2, shy + 1.0, sh.z - 6, 0.7, 2.8, C.crystal, 6, { emissive: 0.8, rz: 0.24 });
@@ -298,7 +534,7 @@ export function buildScenery() {
     const h = heightAt(x, z);
     if (h < 0.6 || roadDistance(x, z) < 4) continue;
     if (rng.chance(0.55)) {
-      solid.sphere(x, h + 0.25, z, rng.range(0.5, 1.6), C.rock, { rings: 4, segments: 7, scaleY: 0.65 });
+      solid.rock(x, h + 0.3, z, rng.range(0.55, 1.7), C.rock, { seed: i * 1.37 });
     } else {
       const flower = [C.blossom, C.wheat, hexColor('#ffffff'), hexColor('#b48ce8')][i % 4];
       solid.cone(x, h, z, 0.42, 0.85, flower, 6);

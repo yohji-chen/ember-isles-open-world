@@ -59,8 +59,12 @@ same heightfield as the terrain, a compass with a quest beacon, gold
 breadcrumb guidance to your objective, landmark signposts on first
 arrival, procedural music and ambience, and local save with continue.
 Everything is procedural — terrain, buildings, characters, music and
-weather — rendered with a small hand-written WebGL engine. The game
-makes no network requests.
+weather — rendered with a small hand-written WebGL engine. Models are
+built from chamfered, tapered and smooth-shaded primitives (half-timbered
+houses with flower-box windows, five-lobed tree canopies, craggy displaced
+boulders, a barrel-bodied pony, a three-section sail hull) lit with
+wrap-around diffuse and rim light, so the island reads soft and storybook
+rather than blocky. The game makes no network requests.
 
 ![Ember sprites at the Ruins of Emberkeep](screenshots/2-ruins.jpg)
 ![Sailing to Dawnspire Lighthouse](screenshots/3-coast.jpg)
