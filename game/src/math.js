@@ -13,6 +13,13 @@ export function angleLerp(a, b, t) {
   if (d < -Math.PI) d += TAU;
   return a + d * t;
 }
+// Frame-rate independent exponential damping: damp(a,b,lambda,dt) moves
+// a toward b with time constant 1/lambda seconds, identically at any fps
+// (unlike lerp(a,b,dt*k), whose feel changes with the frame rate).
+export const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
+export function angleDamp(a, b, lambda, dt) {
+  return a + angleDelta(a, b) * (1 - Math.exp(-lambda * dt));
+}
 export function angleDelta(a, b) {
   let d = (b - a) % TAU;
   if (d > Math.PI) d -= TAU;

@@ -158,7 +158,12 @@ export class Renderer {
     return { buffer, count: verts.length / 3 };
   }
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap the pixel ratio: at phone DPR 3 the extra pixels cost far more
+    // frame time than they add sharpness, and a lower, steadier frame
+    // rate reads as smoother movement. Coarse-pointer (touch) screens
+    // get 1.5, desktop 2.
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     const w = Math.floor(this.canvas.clientWidth * dpr);
     const h = Math.floor(this.canvas.clientHeight * dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) {

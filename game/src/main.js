@@ -5,7 +5,7 @@
 // offline: terrain, buildings, characters, music and weather.
 import { Renderer } from './renderer.js';
 import { GeometryBuilder } from './geometry.js';
-import { buildTerrain, heightAt, slopeAt, landmark, WATER_Y } from './world.js';
+import { buildTerrain, heightAt, slopeAt, landmark, LANDMARKS, WATER_Y } from './world.js';
 import { buildScenery } from './props.js';
 import { drawPerson, drawEmberSprite, drawBoat, drawGull, drawStarShard, drawLanternPost } from './characters.js';
 import { LANTERNS, SHARDS, NPCS, QUESTS } from './story.js';
@@ -13,7 +13,7 @@ import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { GameAudio } from './audio.js';
 import { drawMap } from './minimap.js';
-import { clamp, lerp, angleLerp, dist2d, hexColor, mat4Perspective, mat4LookAt, mat4Multiply, composeMatrix } from './math.js';
+import { clamp, damp, angleDamp, dist2d, hexColor, mat4Perspective, mat4LookAt, mat4Multiply, composeMatrix } from './math.js';
 import { Rng } from './random.js';
 
 const $ = (id) => document.getElementById(id);
@@ -78,10 +78,14 @@ const state = {
   mode: 'title',           // title | play | dialogue | map | pause | ending
   time: 0,
   player: {
-    x: 0, z: 116, y: 0, vy: 0, heading: Math.PI, speed: 0,
+    x: 0, z: 116, y: 0, vy: 0, vx: 0, vz: 0, heading: Math.PI, speed: 0,
+    walkPhase: 0,
     hearts: 5, maxHearts: 5, attackT: 0, hurtT: 0, gliding: false, onBoat: false,
   },
-  camera: { yaw: Math.PI, pitch: 0.34, dist: 15 },
+  // Camera: yaw/pitch/dist are what renders; tYaw/tPitch/tDist are where
+  // input wants it. Each frame the rendered values damp toward the
+  // targets, so drags glide instead of stepping with input events.
+  camera: { yaw: Math.PI, pitch: 0.34, dist: 15, tYaw: Math.PI, tPitch: 0.34, tDist: 15 },
   lanterns: LANTERNS.map((l) => ({ ...l, lit: false })),
   shards: SHARDS.map((s) => ({ ...s })),
   questIndex: 0,
@@ -90,9 +94,12 @@ const state = {
   kills: 0,
   startedAt: 0,
   dialogue: null,
+  discovered: new Set(), // landmark signposts, session only, never saved
+  npcs: null, // filled below so the minimap can draw villagers
 };
 const boat = { x: -14, z: 186, heading: 0, speed: 0 }; // bow toward open sea
-const npcs = NPCS.map((n) => ({ ...n, heading: rng.range(0, 6.28), wanderT: rng.range(2, 6), tx: n.x, tz: n.z, speed: 0 }));
+const npcs = NPCS.map((n) => ({ ...n, heading: rng.range(0, 6.28), wanderT: rng.range(2, 6), tx: n.x, tz: n.z, speed: 0, walkPhase: rng.range(0, 6.28) }));
+state.npcs = npcs;
 const sprites = [];
 function spawnSprites() {
   const camps = [
@@ -139,55 +146,168 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+// Camera input only moves the target; updateCamera() damps the rendered
+// camera toward it every frame. Input events arrive at their own rate
+// (and coalesce), so applying them directly made drags step and jitter.
+function orbitCamera(dx, dy, gainYaw, gainPitch) {
+  const c = state.camera;
+  c.tYaw -= dx * gainYaw;
+  c.tPitch = clamp(c.tPitch + dy * gainPitch, 0.06, 1.25);
+}
+function snapCamera() {
+  const c = state.camera;
+  c.tYaw = c.yaw; c.tPitch = c.pitch; c.tDist = c.dist;
+  camFocus = null; // re-seed the smoothed focus on the next frame
+}
+// Smoothed camera focus (see cameraPose): damps terrain bobbing out of
+// the view while still tracking the hero tightly.
+let camFocus = null;
+function updateCamera(dt) {
+  const c = state.camera;
+  if (state.mode === 'title') { snapCameraTargetsOnly(); return; }
+  // Lambda ~16/s: reaches the target in ~0.2 s, fast enough to feel
+  // direct, slow enough to absorb per-event steps. Shortest-arc for yaw.
+  c.yaw = angleDamp(c.yaw, c.tYaw, 16, dt);
+  c.pitch = damp(c.pitch, c.tPitch, 16, dt);
+  c.dist = damp(c.dist, c.tDist, 9, dt);
+}
+function snapCameraTargetsOnly() {
+  const c = state.camera;
+  c.tYaw = c.yaw; c.tPitch = c.pitch; c.tDist = c.dist;
+}
+
+// Pointer events also fire for touch. They must not drive the camera or
+// attacks alongside the touch handlers below — that double-driving was a
+// main source of touch camera judder (and tap-to-attack). Mouse/pen only.
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
   dragging = true; mouseMoved = 0; lastMouse = [e.clientX, e.clientY];
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!dragging || !lastMouse) return;
+  if (e.pointerType === 'touch' || !dragging || !lastMouse) return;
   const dx = e.clientX - lastMouse[0], dy = e.clientY - lastMouse[1];
   mouseMoved += Math.abs(dx) + Math.abs(dy);
   lastMouse = [e.clientX, e.clientY];
-  state.camera.yaw -= dx * 0.0052;
-  state.camera.pitch = clamp(state.camera.pitch + dy * 0.004, 0.06, 1.25);
+  orbitCamera(dx, dy, 0.0046, 0.0038);
 });
-canvas.addEventListener('pointerup', () => {
+canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch') return;
   dragging = false;
   if (state.mode === 'play' && mouseMoved < 6) attack();
 });
+canvas.addEventListener('pointercancel', () => { dragging = false; });
 canvas.addEventListener('wheel', (e) => {
-  state.camera.dist = clamp(state.camera.dist + Math.sign(e.deltaY) * 2.2, 8, 34);
+  const c = state.camera;
+  c.tDist = clamp(c.tDist + Math.sign(e.deltaY) * 2.2, 8, 34);
 }, { passive: true });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Touch: left half virtual stick, right half camera drag, tap to interact.
+// Touch: left half is a floating virtual stick (the visible base moves
+// to the thumb), right half drags the camera. Touches are tracked by
+// identifier so moving and looking at once never steal each other.
+// Buttons (below) own their touches and stop them reaching the canvas.
 let touchStick = null, touchCam = null;
+const STICK_RADIUS = 46;   // px of thumb travel for full deflection
+const STICK_DEAD = 0.14;   // dead zone, as a fraction of the radius
+function shapeStick(rawX, rawY) {
+  // Dead zone + response curve: gentle near the centre for precise
+  // walking, full speed only near the rim (which also sprints).
+  const mag = Math.hypot(rawX, rawY);
+  if (mag < STICK_DEAD) return [0, 0];
+  const scaled = Math.min(1, (mag - STICK_DEAD) / (1 - STICK_DEAD));
+  const curved = Math.pow(scaled, 1.1);
+  return [(rawX / mag) * curved, (rawY / mag) * curved];
+}
+function moveStickVisual(cx, cy, dx, dy) {
+  const base = $('joyBase'), knob = $('joyKnob');
+  if (!base || !knob) return;
+  if (cx !== null) {
+    base.style.left = `${cx - 59}px`;
+    base.style.top = `${cy - 59}px`;
+    base.style.bottom = 'auto';
+  }
+  knob.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
+}
+function resetStickVisual() {
+  const base = $('joyBase'), knob = $('joyKnob');
+  if (!base || !knob) return;
+  base.style.left = '22px'; base.style.top = 'auto'; base.style.bottom = '28px';
+  knob.style.transform = 'translate(-50%,-50%)';
+}
 canvas.addEventListener('touchstart', (e) => {
   for (const t of e.changedTouches) {
-    if (t.clientX < window.innerWidth / 2 && !touchStick) touchStick = { id: t.identifier, x: t.clientX, y: t.clientY, dx: 0, dy: 0 };
-    else if (!touchCam) touchCam = { id: t.identifier, x: t.clientX, y: t.clientY };
+    // A touch already tracked must never be re-assigned to the other role.
+    if ((touchStick && t.identifier === touchStick.id) ||
+        (touchCam && t.identifier === touchCam.id)) continue;
+    if (t.clientX < window.innerWidth / 2 && !touchStick) {
+      touchStick = { id: t.identifier, x: t.clientX, y: t.clientY, dx: 0, dy: 0 };
+      moveStickVisual(t.clientX, t.clientY, 0, 0);
+    } else if (!touchCam) {
+      touchCam = { id: t.identifier, x: t.clientX, y: t.clientY };
+    }
   }
   e.preventDefault();
 }, { passive: false });
 canvas.addEventListener('touchmove', (e) => {
   for (const t of e.changedTouches) {
     if (touchStick && t.identifier === touchStick.id) {
-      touchStick.dx = clamp((t.clientX - touchStick.x) / 46, -1, 1);
-      touchStick.dy = clamp((t.clientY - touchStick.y) / 46, -1, 1);
+      const rawX = clamp((t.clientX - touchStick.x) / STICK_RADIUS, -1, 1);
+      const rawY = clamp((t.clientY - touchStick.y) / STICK_RADIUS, -1, 1);
+      [touchStick.dx, touchStick.dy] = shapeStick(rawX, rawY);
+      moveStickVisual(null, null, rawX, rawY);
     }
     if (touchCam && t.identifier === touchCam.id) {
-      state.camera.yaw -= (t.clientX - touchCam.x) * 0.008;
-      state.camera.pitch = clamp(state.camera.pitch + (t.clientY - touchCam.y) * 0.006, 0.06, 1.25);
+      orbitCamera(t.clientX - touchCam.x, t.clientY - touchCam.y, 0.0048, 0.0038);
       touchCam.x = t.clientX; touchCam.y = t.clientY;
     }
   }
   e.preventDefault();
 }, { passive: false });
-canvas.addEventListener('touchend', (e) => {
+function endTouch(e) {
   for (const t of e.changedTouches) {
-    if (touchStick && t.identifier === touchStick.id) touchStick = null;
+    if (touchStick && t.identifier === touchStick.id) { touchStick = null; resetStickVisual(); }
     if (touchCam && t.identifier === touchCam.id) touchCam = null;
   }
+}
+canvas.addEventListener('touchend', endTouch);
+canvas.addEventListener('touchcancel', endTouch);
+
+// Touch buttons: one tap, one meaning. They stop propagation so a tap
+// never falls through to the canvas (camera/attack), and dialogue taps
+// advance dialogue only.
+function bindTouchButton(id, down, up) {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); if (down) down(); }, { passive: false });
+  el.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); if (up) up(); }, { passive: false });
+  el.addEventListener('touchcancel', (e) => { e.stopPropagation(); if (up) up(); }, { passive: false });
+  el.addEventListener('mousedown', (e) => { e.preventDefault(); if (down) down(); });
+  el.addEventListener('mouseup', (e) => { e.preventDefault(); if (up) up(); });
+}
+bindTouchButton('btnInteract', () => {
+  if (state.mode === 'dialogue') advanceDialogue();
+  else if (state.mode === 'play') interact();
 });
+bindTouchButton('btnAttack', () => { if (state.mode === 'play') attack(); });
+bindTouchButton('btnJump',
+  () => { keys.add('Space'); if (state.mode === 'play') jump(); },
+  () => keys.delete('Space'));
+bindTouchButton('btnMap', () => {
+  if (state.mode === 'play') openMap();
+  else if (state.mode === 'map') closeOverlay();
+});
+bindTouchButton('btnPause', () => {
+  if (state.mode === 'play') openPause();
+  else if (state.mode === 'pause') closeOverlay();
+});
+$('prompt').addEventListener('click', () => { if (state.mode === 'play') interact(); });
+$('dialogue').addEventListener('touchstart', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  if (state.mode === 'dialogue') advanceDialogue();
+}, { passive: false });
+$('mapOverlay').addEventListener('click', () => { if (state.mode === 'map') closeOverlay(); });
 
 // ---- HUD ----
 function toast(title, sub = '') {
@@ -201,6 +321,7 @@ function toast(title, sub = '') {
 function currentQuest() { return QUESTS[state.questIndex]; }
 function refreshQuest() {
   const q = currentQuest();
+  $('questKicker').textContent = `QUEST ${state.questIndex + 1} / ${QUESTS.length}`;
   $('questTitle').textContent = q.title;
   $('questText').textContent = q.text;
   state.questTarget = q.target();
@@ -213,9 +334,44 @@ function refreshHud() {
   $('shards').textContent = `◆ ${got}/${state.shards.length}`;
   $('lanterns').textContent = `✦ ${state.lanterns.filter((l) => l.lit).length}/7`;
   $('clock').textContent = `${sky.isNight ? '☾' : '☀'} ${sky.clockLabel()}${sky.weather > 0.4 ? ' 🌧' : ''}`;
+  // No banner once the quest chain is done: free exploration.
+  $('objectiveBanner').style.display =
+    state.questIndex >= QUESTS.length - 1 ? 'none' : '';
   if (state.questTarget) {
-    const d = Math.round(dist2d(p.x, p.z, state.questTarget.x, state.questTarget.z));
-    $('questDistance').textContent = d > 6 ? `◆ ${d} m to your objective` : '◆ You have arrived';
+    const q = state.questTarget;
+    const d = Math.round(dist2d(p.x, p.z, q.x, q.z));
+    $('questDistance').textContent = state.questIndex >= QUESTS.length - 1
+      ? '◆ Free exploration — all seven lanterns lit'
+      : d > 6 ? `◆ ${d} m to your objective` : '◆ You have arrived';
+    // Objective banner: label, live distance, arrow relative to camera,
+    // so the first 30 seconds always answer "where do I go?".
+    const label = q.label || q.name || currentQuest().title;
+    $('objectiveLabel').textContent = d > 6 ? label : `${label} — here!`;
+    $('objectiveDist').textContent = d > 6 ? `${d} m` : '';
+    let rel = Math.atan2(q.x - p.x, q.z - p.z) - state.camera.yaw;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    $('objectiveArrow').style.transform = `rotate(${-90 - rel * 180 / Math.PI}deg)`;
+  }
+  // Exploration hint: nearest untaken shard (the original 24; count and
+  // indices unchanged, so old saves stay valid) + landmarks found.
+  {
+    let best = null, bestD = 1e9;
+    for (const sh of state.shards) {
+      if (sh.taken) continue;
+      const dd = dist2d(p.x, p.z, sh.x, sh.z);
+      if (dd < bestD) { bestD = dd; best = sh; }
+    }
+    const found = ` · ⌂ ${state.discovered.size}/${LANDMARKS.length} landmarks`;
+    const hint = $('questHint');
+    if (best && bestD <= 85) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const dir = dirs[Math.round(((Math.atan2(best.x - p.x, -(best.z - p.z)) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+      hint.textContent = `◆ Nearest star shard: ${Math.round(bestD)} m ${dir} (cyan dot on minimap)${found}`;
+    } else if (best) {
+      hint.textContent = `◆ ${state.shards.length - got} star shards still hidden — check landmarks & roads${found}`;
+    } else {
+      hint.textContent = `◆ Every star shard found!${found}`;
+    }
   }
   // Compass strip slides with camera yaw (duplicated once for wrap).
   const strip = $('compassStrip');
@@ -227,6 +383,34 @@ function refreshHud() {
   const segW = strip.scrollWidth / 2;
   const frac = ((state.camera.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
   strip.style.transform = `translateX(${170 - frac * segW - segW / 2}px)`;
+}
+
+// First arrival at each landmark names it and points at what is there.
+const LANDMARK_HINTS = {
+  village: 'Elder Maren waits by the plaza — follow the gold arrow',
+  harbor: 'Pip the Fisher and a sail boat at the pier',
+  lighthouse: 'Dawnspire Lantern — the last of the seven',
+  windmill: 'Bram the Miller · Windmill Lantern on the hill',
+  farm: 'Sella the Farmer · sprites in the pumpkin rows',
+  forest: 'Wren of Mothwood · Mothwood Lantern in the trees',
+  castle: 'Emberkeep Lantern among the ruins',
+  volcano: 'Cinderpeak Lantern — mind the lava and sprites',
+  snowpeak: 'Frostveil Lantern on the summit',
+  lake: 'Mirror Lake — a shard glints near the shore',
+  shrine: 'Shrine of Tides on the east road',
+  camp: 'Ember sprites nest here — swing with F / 攻击',
+};
+function checkDiscovery() {
+  if (state.mode !== 'play' || state.time - state.startedAt < 4) return;
+  const p = state.player;
+  for (const l of LANDMARKS) {
+    if (state.discovered.has(l.id)) continue;
+    if (dist2d(p.x, p.z, l.x, l.z) < 24) {
+      state.discovered.add(l.id);
+      toast(`${l.icon} ${l.name}  (${state.discovered.size}/${LANDMARKS.length})`, LANDMARK_HINTS[l.id] || '');
+      break;
+    }
+  }
 }
 
 // ---- Dialogue & interaction ----
@@ -247,7 +431,7 @@ function advanceDialogue() {
     state.mode = 'play';
     if (d.npc.id === 'maren' && !state.metMaren) {
       state.metMaren = true;
-      if (state.questIndex === 0) { state.questIndex = 1; refreshQuest(); audio.quest(); toast('Quest updated', 'Relight the Village Lantern'); }
+      if (state.questIndex === 0) { state.questIndex = 1; refreshQuest(); audio.quest(); toast('Quest updated', 'Follow the gold trail — relight the Village Lantern'); }
     }
     state.dialogue = null;
   } else {
@@ -259,14 +443,14 @@ $('dialogue').addEventListener('click', advanceDialogue);
 
 function nearestInteractable() {
   const p = state.player;
-  if (p.onBoat) return { kind: 'boat', label: 'E — Step ashore' };
+  if (p.onBoat) return { kind: 'boat', label: 'E / 交互 — Step ashore' };
   for (const l of state.lanterns) {
-    if (!l.lit && dist2d(p.x, p.z, l.x, l.z) < 5.2) return { kind: 'lantern', lantern: l, label: `E — Relight the ${l.name}` };
+    if (!l.lit && dist2d(p.x, p.z, l.x, l.z) < 5.2) return { kind: 'lantern', lantern: l, label: `E / 交互 — Relight the ${l.name}` };
   }
   for (const n of npcs) {
-    if (dist2d(p.x, p.z, n.x, n.z) < 4.6) return { kind: 'npc', npc: n, label: `E — Talk to ${n.name}` };
+    if (dist2d(p.x, p.z, n.x, n.z) < 4.6) return { kind: 'npc', npc: n, label: `E / 交互 — Talk to ${n.name}` };
   }
-  if (dist2d(p.x, p.z, boat.x, boat.z) < 7) return { kind: 'boat', label: 'E — Sail the boat' };
+  if (dist2d(p.x, p.z, boat.x, boat.z) < 7) return { kind: 'boat', label: 'E / 交互 — Sail the boat' };
   return null;
 }
 function interact() {
@@ -277,8 +461,8 @@ function interact() {
   else if (it.kind === 'boat') {
     p.onBoat = !p.onBoat;
     if (p.onBoat) {
-      toast('Sailing', 'W/S sail · A/D steer · E step ashore'); audio.splash();
-      state.camera.yaw = boat.heading;
+      toast('Sailing', 'W/S or stick sail · A/D steer · E / 交互 step ashore'); audio.splash();
+      state.camera.tYaw = boat.heading; // swing smoothly behind the boat
     }
     else {
       // Step ashore toward the nearest land.
@@ -288,7 +472,7 @@ function interact() {
         const h = heightAt(x, z);
         if (!best || h > best.h) best = { x, z, h };
       }
-      p.x = best.x; p.z = best.z;
+      p.x = best.x; p.z = best.z; p.vx = 0; p.vz = 0;
       audio.splash();
     }
   } else if (it.kind === 'lantern') {
@@ -382,7 +566,7 @@ function hurtPlayer(fromX, fromZ) {
   refreshHud();
   if (p.hearts <= 0) {
     toast('The light flickers…', 'You wake in Lantern Village');
-    p.x = 0; p.z = 108; p.hearts = p.maxHearts; p.onBoat = false;
+    p.x = 0; p.z = 108; p.vx = 0; p.vz = 0; p.hearts = p.maxHearts; p.onBoat = false; camFocus = null;
     sky.time = 0.36;
   }
 }
@@ -413,13 +597,15 @@ function updatePlayer(dt) {
 
   if (p.onBoat) {
     const thrust = iz * 8.5;
-    boat.speed = lerp(boat.speed, thrust, Math.min(1, dt * 1.5));
+    boat.speed = damp(boat.speed, thrust, 1.1, dt);
     boat.heading += ix * dt * (0.55 + Math.abs(boat.speed) * 0.05) * (boat.speed < 0 ? -1 : 1);
     const nx = boat.x + Math.sin(boat.heading) * boat.speed * dt;
     const nz = boat.z + Math.cos(boat.heading) * boat.speed * dt;
     if (heightAt(nx, nz) < -0.9) { boat.x = nx; boat.z = nz; }
     else boat.speed *= 0.4;
     p.x = boat.x; p.z = boat.z; p.y = 1.35; p.heading = boat.heading;
+    p.vx = Math.sin(boat.heading) * boat.speed;
+    p.vz = Math.cos(boat.heading) * boat.speed;
     p.speed = Math.abs(boat.speed);
     if (Math.abs(boat.speed) > 2 && Math.random() < 0.5) {
       particles.spawn(boat.x - Math.sin(boat.heading) * 3, 0.25, boat.z - Math.cos(boat.heading) * 3,
@@ -428,7 +614,9 @@ function updatePlayer(dt) {
     return;
   }
 
-  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  // Sprint: Shift, or pushing the touch stick to its rim.
+  const stickMag = touchStick ? Math.hypot(touchStick.dx, touchStick.dy) : 0;
+  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || stickMag > 0.92;
   const groundH = heightAt(p.x, p.z);
   const inWater = groundH < WATER_Y - 0.55;
   const maxSpeed = (sprint ? 13.5 : 8.2) * (inWater ? 0.45 : 1) * (slopeAt(p.x, p.z) > 0.85 ? 0.55 : 1);
@@ -436,15 +624,39 @@ function updatePlayer(dt) {
   const wx = Math.sin(camYaw) * iz + Math.cos(camYaw) * ix;
   const wz = Math.cos(camYaw) * iz - Math.sin(camYaw) * ix;
   const moving = mag > 0.08;
-  if (moving) {
-    const targetHeading = Math.atan2(wx, wz);
-    p.heading = angleLerp(p.heading, targetHeading, Math.min(1, dt * 11));
+  // Desired velocity from input, then damp the actual velocity vector
+  // toward it (lambda 9/s on the ground, gentler in the air). The old
+  // model moved along the facing at a lerped scalar speed, so turning
+  // the camera swung the hero in arcs and every input change stepped
+  // the speed; a damped vector accelerates, stops and strafes smoothly
+  // at any frame rate, and direction changes curve instead of snapping.
+  const wantVx = moving ? wx * maxSpeed : 0;
+  const wantVz = moving ? wz * maxSpeed : 0;
+  const grounded = p.y <= Math.max(groundH, WATER_Y - 0.55) + 0.15;
+  const lambda = grounded ? 9 : 2.2;
+  p.vx = damp(p.vx, wantVx, lambda, dt);
+  p.vz = damp(p.vz, wantVz, lambda, dt);
+  if (Math.abs(p.vx) < 0.02 && !moving) p.vx = 0;
+  if (Math.abs(p.vz) < 0.02 && !moving) p.vz = 0;
+  p.speed = Math.hypot(p.vx, p.vz);
+  // Facing chases the travel direction on the shortest arc, damped, so
+  // turns are quick but never snap or oscillate around the target.
+  if (p.speed > 0.6) {
+    p.heading = angleDamp(p.heading, Math.atan2(p.vx, p.vz), 13, dt);
   }
-  p.speed = lerp(p.speed, moving ? maxSpeed * Math.min(1, mag) : 0, Math.min(1, dt * 7));
-  let nx = p.x + Math.sin(p.heading) * p.speed * dt * (moving ? 1 : 0);
-  let nz = p.z + Math.cos(p.heading) * p.speed * dt * (moving ? 1 : 0);
-  // Steep rock faces block the direct line; the roads and passes do not.
-  if (heightAt(nx, nz) - groundH > 2.6) { nx = p.x; nz = p.z; }
+  // Stride phase integrates with speed: legs never jump pose when the
+  // hero accelerates or the frame rate changes.
+  p.walkPhase += dt * (2.2 + p.speed * 1.55) * Math.min(1, p.speed / 3);
+  let nx = p.x + p.vx * dt;
+  let nz = p.z + p.vz * dt;
+  // Steep rock faces block the direct line; the roads and passes do
+  // not. Slide along the face (axis-separated) instead of stopping
+  // dead, which felt like hitting an invisible wall at full speed.
+  if (heightAt(nx, nz) - groundH > 2.6) {
+    if (heightAt(nx, p.z) - groundH <= 2.6) { nz = p.z; p.vz *= 0.2; }
+    else if (heightAt(p.x, nz) - groundH <= 2.6) { nx = p.x; p.vx *= 0.2; }
+    else { nx = p.x; nz = p.z; p.vx *= 0.2; p.vz *= 0.2; }
+  }
   [nx, nz] = collide(nx, nz, 0.75);
   p.x = nx; p.z = nz;
   const floor = Math.max(heightAt(p.x, p.z), WATER_Y - 0.55);
@@ -456,7 +668,7 @@ function updatePlayer(dt) {
     if (p.vy < -13) particles.burst(p.x, floor + 0.3, p.z, [0.85, 0.8, 0.65], 14, 2.2);
     p.y = floor; p.vy = 0;
   }
-  if (moving && p.y <= floor + 0.1 && Math.random() < dt * (sprint ? 9 : 5)) {
+  if (p.speed > 2 && p.y <= floor + 0.1 && Math.random() < dt * (sprint ? 9 : 5)) {
     particles.spawn(p.x, p.y + 0.25, p.z, { color: [0.88, 0.82, 0.66], vy: 0.8, spread: 0.5, ttl: 0.55, size: 0.6 });
   }
   // Star shard pickup.
@@ -466,7 +678,11 @@ function updatePlayer(dt) {
       particles.burst(s.x, heightAt(s.x, s.z) + 1.6, s.z, [0.5, 0.95, 0.95], 30, 3.4);
       audio.pickup();
       const got = state.shards.filter((x) => x.taken).length;
-      toast(`◆ Star shard ${got}/${state.shards.length}`, got === state.shards.length ? 'Every shard found — Emberfall sparkles!' : '');
+      const milestones = { 1: 'First shard! 23 more hide at landmarks and along roads',
+        6: 'A quarter found — keep checking landmarks', 12: 'Half the shards found!',
+        18: 'Three quarters — nearly there', 23: 'One shard left!' };
+      toast(`◆ Star shard ${got}/${state.shards.length}`,
+        got === state.shards.length ? 'Every shard found — Emberfall sparkles!' : (milestones[got] || ''));
       refreshHud();
     }
   }
@@ -484,14 +700,15 @@ function updateNpcs(dt) {
     }
     const p = state.player;
     if (dist2d(n.x, n.z, p.x, p.z) < 5) {
-      n.heading = angleLerp(n.heading, Math.atan2(p.x - n.x, p.z - n.z), dt * 5);
-      n.speed = lerp(n.speed, 0, dt * 6);
+      n.heading = angleDamp(n.heading, Math.atan2(p.x - n.x, p.z - n.z), 6, dt);
+      n.speed = damp(n.speed, 0, 7, dt);
     } else if (dHome > 1.2) {
-      n.heading = angleLerp(n.heading, Math.atan2(n.tx - n.x, n.tz - n.z), dt * 4);
-      n.speed = lerp(n.speed, 2.1, dt * 4);
+      n.heading = angleDamp(n.heading, Math.atan2(n.tx - n.x, n.tz - n.z), 5, dt);
+      n.speed = damp(n.speed, 2.1, 5, dt);
       n.x += Math.sin(n.heading) * n.speed * dt;
       n.z += Math.cos(n.heading) * n.speed * dt;
-    } else n.speed = lerp(n.speed, 0, dt * 6);
+    } else n.speed = damp(n.speed, 0, 7, dt);
+    n.walkPhase += dt * (2.2 + n.speed * 1.55) * Math.min(1, n.speed / 2);
   }
 }
 
@@ -510,7 +727,7 @@ function updateSprites(dt) {
     const d = dist2d(s.x, s.z, p.x, p.z);
     const nightBoost = sky.isNight ? 1.35 : 1;
     if (d < 26 && !p.onBoat) {
-      s.heading = angleLerp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), dt * 3.4);
+      s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 4.2, dt);
       const speed = 4.6 * nightBoost;
       if (d > 2.1) { s.x += Math.sin(s.heading) * speed * dt; s.z += Math.cos(s.heading) * speed * dt; }
       else if (s.attackCd <= 0) {
@@ -540,7 +757,7 @@ function openPause() {
   const got = state.shards.filter((s) => s.taken).length;
   $('pauseStats').innerHTML =
     `Lanterns relit: ${state.lanterns.filter((l) => l.lit).length}/7 · Star shards: ${got}/${state.shards.length}<br>` +
-    `Ember sprites scattered: ${state.kills} · Quest: ${currentQuest().title}`;
+    `Ember sprites scattered: ${state.kills} · Landmarks found: ${state.discovered.size}/${LANDMARKS.length}<br>Quest: ${currentQuest().title}`;
 }
 function closeOverlay() {
   $('mapOverlay').classList.add('hidden');
@@ -554,7 +771,7 @@ $('soundBtn').addEventListener('click', (e) => {
 });
 $('restartBtn').addEventListener('click', () => {
   const p = state.player;
-  p.x = 0; p.z = 108; p.onBoat = false; p.hearts = p.maxHearts;
+  p.x = 0; p.z = 108; p.vx = 0; p.vz = 0; p.onBoat = false; p.hearts = p.maxHearts; camFocus = null;
   closeOverlay();
   toast('Lantern Village', 'Home again');
 });
@@ -597,10 +814,12 @@ function startGame(continueSave) {
     // begins on the harbor road south of the village, facing Maren.
     const p = state.player;
     p.x = -2; p.z = 124; p.y = heightAt(-2, 124); p.vy = 0;
-    p.heading = Math.PI; p.speed = 0; p.hearts = p.maxHearts; p.onBoat = false;
-    state.camera = { yaw: Math.PI, pitch: 0.3, dist: 15 };
+    p.heading = Math.PI; p.speed = 0; p.vx = 0; p.vz = 0;
+    p.hearts = p.maxHearts; p.onBoat = false;
+    state.camera = { yaw: Math.PI, pitch: 0.3, dist: 15, tYaw: Math.PI, tPitch: 0.3, tDist: 15 };
   }
-  if (continueSave) state.camera.yaw = state.player.heading;
+  if (continueSave) { state.camera.yaw = state.player.heading; }
+  snapCamera();
   $('title').classList.add('hidden');
   $('hud').classList.remove('hidden');
   state.mode = 'play';
@@ -608,7 +827,8 @@ function startGame(continueSave) {
   refreshQuest();
   refreshHud();
   drawMap($('minimap'), state, { follow: true });
-  toast('Ember Isles', currentQuest().text);
+  toast(continueSave ? 'Ember Isles' : '✦ First goal: Elder Maren',
+    continueSave ? currentQuest().text : 'Follow the gold arrow and trail north');
 }
 $('playBtn').addEventListener('click', () => startGame(false));
 $('continueBtn').addEventListener('click', () => startGame(true));
@@ -645,7 +865,7 @@ function stageShot(name) {
     state.questIndex = 4;
     p.x = 11; p.z = -99; p.heading = face(20, -134);
     p.attackT = 0.16;
-    state.camera = { yaw: p.heading - 0.28, pitch: 0.15, dist: 19 };
+    state.camera = { yaw: p.heading - 0.28, pitch: 0.15, dist: 17 };
     const spots = [[17, -107], [7, -108], [21, -103], [4, -101]];
     spots.forEach(([sx, sz], i) => {
       const s = sprites[i];
@@ -680,6 +900,10 @@ function stageShot(name) {
     state.lanterns.forEach((l) => { l.lit = true; });
     state.questIndex = 8;
     p.x = 120; p.z = -96; p.heading = face(84, 28);
+    // Keep the summit vista clear: camp sprites wait downhill.
+    for (const sp of sprites) {
+      if (dist2d(sp.x, sp.z, p.x, p.z) < 30) { sp.x -= 34; sp.z += 22; }
+    }
     state.camera = { yaw: p.heading + 0.32, pitch: 0.15, dist: 14.5 };
     state.shards.slice(0, 19).forEach((s) => { s.taken = true; });
   }
@@ -693,16 +917,30 @@ function stageShot(name) {
   if (q.has('dist')) state.camera.dist = Number(q.get('dist'));
   if (q.has('time')) sky.time = Number(q.get('time'));
   p.y = p.onBoat ? 1.35 : Math.max(heightAt(p.x, p.z), WATER_Y);
+  p.vx = Math.sin(p.heading) * p.speed;
+  p.vz = Math.cos(p.heading) * p.speed;
+  snapCamera();
   refreshQuest();
   refreshHud();
   drawMap($('minimap'), state, { follow: true });
 }
 
 // ---- Rendering ----
-function cameraPose() {
+function cameraPose(dt) {
   const p = state.player;
   const { yaw, pitch, dist } = state.camera;
-  const focus = [p.x, p.y + 2.6, p.z];
+  // Damp the focus point: x/z track tightly, y more loosely, so running
+  // over bumps and steps does not bob the whole view. Teleports (focus
+  // far from the hero) snap instead of swooping across the island.
+  const want = [p.x, p.y + 2.6, p.z];
+  if (!camFocus || dist2d(camFocus[0], camFocus[2], p.x, p.z) > 26) {
+    camFocus = want.slice();
+  } else if (dt > 0) {
+    camFocus[0] = damp(camFocus[0], want[0], 18, dt);
+    camFocus[1] = damp(camFocus[1], want[1], 7, dt);
+    camFocus[2] = damp(camFocus[2], want[2], 18, dt);
+  }
+  const focus = camFocus;
   let eye = [
     focus[0] - Math.sin(yaw) * Math.cos(pitch) * dist,
     focus[1] + Math.sin(pitch) * dist,
@@ -713,11 +951,11 @@ function cameraPose() {
   return { eye, focus };
 }
 
-function render() {
+function render(dt) {
   renderer.resize();
   const palette = sky.palette();
   const sunDir = sky.sunDirection();
-  const { eye, focus } = cameraPose();
+  const { eye, focus } = cameraPose(dt);
   const proj = mat4Perspective(1.08, renderer.aspect, 0.1, 900);
   const view = mat4LookAt(eye, focus, [0, 1, 0]);
   const viewProj = mat4Multiply(proj, view);
@@ -748,6 +986,10 @@ function render() {
   for (const l of state.lanterns) {
     const ly = heightAt(l.x, l.z);
     drawLanternPost(dyn, l.x, ly, l.z, l.lit, state.time);
+    if (!l.lit && dist2d(p.x, p.z, l.x, l.z) < 240) {
+      // A faint beam over each dark lantern: goals pull from the horizon.
+      dyn.cylinder(l.x, ly + 4.2, l.z, 0.08, 0.5, 13, hexColor('#c8a24a'), 6, { emissive: 0.4, cap: false });
+    }
     if (l.lit) {
       // A halo of lantern light: the game's signature on the horizon.
       const pulse = 1 + Math.sin(state.time * 1.7 + l.x) * 0.1;
@@ -765,14 +1007,43 @@ function render() {
       dyn.sphere(q.x, qy + 13.4 + bob, q.z, 0.62, hexColor('#ffe9a8'), { rings: 6, segments: 10, emissive: 1.1 });
     }
   }
+  // Gold breadcrumb trail toward the objective: always during the
+  // opening two quests, then only for the final approach (<55 m) so it
+  // never pretends a straight line crosses the whole island.
+  if (state.questTarget && (state.mode === 'play' || state.mode === 'dialogue')) {
+    const q = state.questTarget;
+    const qd = dist2d(p.x, p.z, q.x, q.z);
+    if (qd > 7 && (state.questIndex <= 1 || qd < 55)) {
+      const steps = Math.min(9, Math.floor(qd / 5));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / (steps + 1);
+        const tx = p.x + (q.x - p.x) * t, tz = p.z + (q.z - p.z) * t;
+        const pulse = 0.32 + 0.16 * Math.sin(state.time * 4 - i * 0.9);
+        dyn.sphere(tx, heightAt(tx, tz) + 0.85 + Math.sin(state.time * 3 - i) * 0.18, tz,
+          pulse, hexColor('#ffd23c'), { rings: 6, segments: 8, emissive: 1.0 });
+      }
+    }
+  }
   for (const s of state.shards) {
-    if (!s.taken) drawStarShard(dyn, s.x, heightAt(s.x, s.z), s.z, state.time);
+    if (s.taken) continue;
+    const sy = heightAt(s.x, s.z);
+    drawStarShard(dyn, s.x, sy, s.z, state.time);
+    // A slim cyan beam makes a nearby shard findable through trees.
+    if (dist2d(p.x, p.z, s.x, s.z) < 55) {
+      dyn.cylinder(s.x, sy + 1.2, s.z, 0.05, 0.22, 4.2, hexColor('#7fe3e0'), 6, { emissive: 0.5, cap: false });
+    }
   }
   for (const n of npcs) {
     drawPerson(dyn, n.x, heightAt(n.x, n.z), n.z, n.heading, {
-      time: state.time + n.x, speed: n.speed,
+      time: state.time + n.x, speed: n.speed, phase: n.walkPhase,
       tunic: hexColor(n.tunic), hat: n.hat, hair: n.hair ? hexColor(n.hair) : undefined,
     });
+    // A small teal marker over villagers nearby: people worth talking to.
+    if (dist2d(p.x, p.z, n.x, n.z) < 55 && !(n.id === 'maren' && !state.metMaren)) {
+      const bob = Math.sin(state.time * 2.6 + n.x) * 0.18;
+      dyn.cone(n.x, heightAt(n.x, n.z) + 3.7 + bob, n.z, 0.3, 0.65, hexColor('#7fe3e0'), 4,
+        { rx: Math.PI, emissive: 0.8 });
+    }
     // Quest-style marker over Elder Maren until first talk.
     if (n.id === 'maren' && !state.metMaren) {
       const bob = Math.sin(state.time * 3) * 0.25;
@@ -791,7 +1062,8 @@ function render() {
       g.cz + Math.sin(a) * g.r, a + Math.PI / 2, state.time);
   }
   drawPerson(dyn, p.x, p.y, p.z, p.heading, {
-    time: state.time, speed: p.speed, holdingStaff: true, sword: true, hero: true, scale: 1.16,
+    time: state.time, speed: p.speed, phase: p.walkPhase,
+    holdingStaff: true, sword: true, hero: true, scale: 1.16,
     tunic: hexColor('#2e7d7b'), hat: 'hood',
     attack: p.attackT > 0, attackT: 1 - p.attackT / 0.38,
   });
@@ -845,8 +1117,11 @@ let hudTimer = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
   // Clamp both ways: the first rAF timestamp can predate script start
-  // after the heavy world build, which would make dt negative.
-  const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.1) : 0.016;
+  // after the heavy world build, which would make dt negative. The cap
+  // is 0.25 s (not 0.1): on a slow device the game now keeps real time
+  // via substeps instead of dropping into slow motion, while a long
+  // tab-switch hitch still cannot teleport the hero.
+  const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.25) : 0.016;
   lastTs = ts;
   state.time += dt;
   const playing = state.mode === 'play' || state.mode === 'dialogue' || state.mode === 'ending';
@@ -863,13 +1138,15 @@ function frame(ts) {
     sky.time = 0.7 + Math.sin(state.time * 0.01) * 0.04;
   }
   if (playing) {
-    sky.update(dt);
-    // Substep so slow frames still move at full speed without tunnelling.
-    const steps = Math.max(1, Math.ceil(dt / 0.033));
+    if (!shotMode) sky.update(dt); // screenshot staging stays deterministic
+    // Substep at up to 60 Hz so slow frames still move at full speed
+    // without tunnelling, and integration is frame-rate independent.
+    const steps = Math.min(15, Math.max(1, Math.ceil(dt / (1 / 60))));
     for (let i = 0; i < steps; i++) {
-      if (state.mode === 'play') updatePlayer(dt / steps);
+      // In screenshot staging the hero and sprites hold their pose.
+      if (state.mode === 'play' && !shotMode) updatePlayer(dt / steps);
       updateNpcs(dt / steps);
-      updateSprites(dt / steps);
+      if (!shotMode) updateSprites(dt / steps);
     }
     ambientParticles(dt);
     audio.updateMusic(sky.isNight);
@@ -881,14 +1158,22 @@ function frame(ts) {
     if (hudTimer <= 0) {
       hudTimer = 0.18;
       refreshHud();
+      checkDiscovery();
       drawMap($('minimap'), state, { follow: true });
     }
   }
+  // Touch controls only while they can be used (not over title/pause).
+  const touchUi = state.mode === 'play' || state.mode === 'dialogue' || state.mode === 'map';
+  if (document.body.classList.contains('touch-ui') !== touchUi) {
+    document.body.classList.toggle('touch-ui', touchUi);
+  }
   particles.update(dt);
-  render();
+  updateCamera(dt);
+  render(dt);
 }
 // Debug/testing handle (also handy for curious players in devtools).
-window.__ember = { state, boat, sprites, npcs, sky, heightAt };
+window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys,
+  get touchStick() { return touchStick; }, get touchCam() { return touchCam; } };
 if (shotMode) stageShot(shotMode);
 else refreshQuest();
 requestAnimationFrame(frame);

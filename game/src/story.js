@@ -35,7 +35,7 @@ export const NPCS = [
     tunic: '#3d7ea6', hat: 'cap',
     lines: [
       'Sprites scared all the fish off, they did. Relight Dawnspire and maybe the gulls come back too.',
-      'My boat is yours if you need her — press E at the pier to sail, E again to step ashore. She handles like a dream in a following wind.',
+      'My boat is yours if you need her — press E (or tap 交互) at the pier to sail, E again to step ashore. She handles like a dream in a following wind.',
     ],
   },
   {
@@ -51,7 +51,7 @@ export const NPCS = [
     tunic: '#2c6e3a', hat: 'hood',
     lines: [
       'The moths follow lantern light. Since ours died they circle my head instead. It is… a look.',
-      'Sprites nest thickest near the old camp, north-east of here. Swing your lantern with F — they hate a bright flame.',
+      'Sprites nest thickest near the old camp, north-east of here. Swing your lantern with F (or tap 攻击) — they hate a bright flame.',
     ],
   },
   {
@@ -76,12 +76,12 @@ export const NPCS = [
 export const QUESTS = [
   {
     id: 'meet', title: 'The Dimming',
-    text: 'Speak with Elder Maren in Lantern Village.',
+    text: 'Follow the gold arrow and trail north to Elder Maren in Lantern Village. Talk to her (E / 交互).',
     target: () => ({ x: 3, z: 92, label: 'Elder Maren' }),
   },
   {
     id: 'first', title: 'First Light',
-    text: 'Relight the Village Lantern (E beside it).',
+    text: 'Follow the gold trail to the Village Lantern and relight it (E / 交互 beside it).',
     target: () => LANTERNS[0],
   },
   {

@@ -104,7 +104,7 @@ button:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.08)
   border: 3px solid #a97c3f; border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.55);
 }
 #mapCard h2, #pauseCard h2 { font-size: 30px; color: #7a3b1e; margin-bottom: 12px; }
-#bigmap { border-radius: 14px; border: 2px solid #a97c3f; max-width: 88vw; height: auto; }
+#bigmap { border-radius: 14px; border: 2px solid #a97c3f; width: min(560px, 88vw, calc(100vh - 160px)); height: auto; }
 #mapHint { font-family: Verdana, sans-serif; font-size: 12px; color: #7a5a28; margin-top: 10px; }
 #pauseCard button { display: block; width: 100%; margin: 8px 0; font-size: 17px; padding: 11px; }
 #pauseStats { font-family: Verdana, sans-serif; font-size: 13px; color: #5b4632; margin-top: 12px; line-height: 1.6; }
@@ -116,3 +116,67 @@ button:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.08)
   #minimap { width: 128px; height: 128px; }
   #compass { display: none; }
 }
+
+/* --- Touch controls + v2 objective guidance ---
+   Controls show only on coarse pointers AND while playing (body.touch-ui
+   is set by main.js in play/dialogue/map modes), so they never cover the
+   title, pause or ending cards. */
+#game { touch-action: none; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#joyBase{position:fixed;left:22px;bottom:28px;width:118px;height:118px;border-radius:50%;background:rgba(20,24,38,.32);border:2px solid rgba(255,255,255,.55);z-index:20;pointer-events:none;display:none;backdrop-filter:blur(2px)}
+#joyKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:rgba(255,214,150,.88);border:2px solid rgba(255,255,255,.9);transform:translate(-50%,-50%);box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#joyHint{position:fixed;left:22px;bottom:152px;z-index:20;color:#fff;font:600 13px system-ui;text-shadow:0 1px 4px #000;display:none;pointer-events:none}
+#touchBtns{position:fixed;right:18px;bottom:26px;z-index:30;display:none;grid-template-columns:64px 64px;gap:12px}
+#touchBtns button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.75);background:rgba(20,24,38,.45);color:#fff;font:700 15px system-ui;backdrop-filter:blur(2px);touch-action:none;padding:0;margin:0}
+#touchBtns button:active{background:rgba(255,180,90,.75)}
+#btnInteract{background:rgba(255,170,60,.55)!important}
+#btnPause{position:fixed;left:14px;top:52px;width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.75);background:rgba(20,24,38,.45);color:#fff;font:700 15px system-ui;z-index:30;display:none;touch-action:none;padding:0;margin:0}
+#dialogue,#prompt{pointer-events:auto!important;cursor:pointer;touch-action:none}
+@media (pointer:coarse){
+  body.touch-ui #joyBase,body.touch-ui #joyHint{display:block}
+  body.touch-ui #touchBtns{display:grid}
+  /* Keep minimap / prompt / dialogue clear of joystick + buttons. */
+  #minimap{ width:104px; height:104px; right:12px; bottom:186px; }
+  #prompt{ bottom:196px; font-size:14px; max-width:86vw; text-align:center; }
+  #dialogue{ bottom:182px; }
+  #toast{ top:35%; font-size:26px; width:94vw; }
+}
+@media (pointer:coarse) and (max-width:760px){
+  body.touch-ui #btnPause{display:block}
+}
+#objectiveBanner{
+  position:absolute; top:52px; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:9px; max-width:min(540px,94vw);
+  background:linear-gradient(180deg,rgba(58,40,16,.88),rgba(38,28,14,.88));
+  color:#ffe9b8; border:2px solid #ffd23c; border-radius:999px;
+  padding:8px 18px 8px 12px; font-family:Verdana,sans-serif; font-size:15px; font-weight:bold;
+  box-shadow:0 6px 22px rgba(0,0,0,.45), 0 0 18px rgba(255,210,60,.35);
+  pointer-events:none; white-space:nowrap; overflow:hidden; z-index:6;
+}
+#objectiveArrow{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:30px; height:30px; flex:0 0 30px; border-radius:50%;
+  background:#ffd23c; color:#5a3a10; font-size:17px; line-height:1;
+  will-change:transform;
+}
+#objectiveDist{ color:#ffd97a; font-weight:normal; font-size:13px; }
+#questHint{ font-family:Verdana,sans-serif; font-size:11.5px; color:#2e7d7b; margin-top:7px; line-height:1.4; }
+#firstGoal{
+  margin:14px auto 10px; max-width:520px; padding:10px 16px; border-radius:12px;
+  background:rgba(255,210,60,.18); border:1.5px solid #d9a441;
+  font-family:Verdana,sans-serif; font-size:13.5px; line-height:1.45; color:#5b3a14;
+}
+#touchHint{ margin-top:10px; font-family:Verdana,sans-serif; font-size:12px; color:#7a5a28; line-height:1.5; }
+@media (max-width:760px){
+  #titleCard{ padding:24px 20px 20px; }
+  #titleCard h1{ font-size:32px; letter-spacing:3px; }
+  #objectiveBanner{ top:50px; font-size:13px; padding:6px 14px 6px 8px; gap:7px; }
+  #objectiveArrow{ width:26px; height:26px; flex-basis:26px; font-size:15px; }
+  #objectiveDist{ font-size:12px; }
+  #questCard{ top:100px; max-width:212px; padding:9px 12px 10px; }
+  #questTitle{ font-size:16px; } #questText{ font-size:12px; }
+  #counters{ font-size:12px; gap:6px; } #counters span{ padding:5px 9px; }
+  #hearts{ font-size:19px; letter-spacing:1px; }
+}
+
+#titleCard, #pauseCard, #endingCard { max-height: 96vh; overflow-y: auto; }

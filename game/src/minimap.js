@@ -79,6 +79,28 @@ export function drawMap(canvas, state, opts = {}) {
     ctx.fill();
     ctx.strokeStyle = '#fff8ea'; ctx.lineWidth = 1.6; ctx.stroke();
   }
+  // Untaken star shards: cyan dots, so exploration targets are visible
+  // on the minimap nearby and on the big map everywhere.
+  if (state.shards) {
+    for (const sh of state.shards) {
+      if (sh.taken) continue;
+      const [sx, sy] = project(sh.x, sh.z);
+      if (sx < 6 || sy < 6 || sx > S - 6 || sy > S - 6) continue;
+      ctx.beginPath(); ctx.arc(sx, sy, opts.follow ? 3.4 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#7fe3e0'; ctx.fill();
+      ctx.strokeStyle = 'rgba(20,60,60,.8)'; ctx.lineWidth = 1.1; ctx.stroke();
+    }
+  }
+  // Villagers: small teal-ringed dots, so people are findable too.
+  if (state.npcs) {
+    for (const n of state.npcs) {
+      const [nx, ny] = project(n.x, n.z);
+      if (nx < 6 || ny < 6 || nx > S - 6 || ny > S - 6) continue;
+      ctx.beginPath(); ctx.arc(nx, ny, opts.follow ? 3.6 : 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff8ea'; ctx.fill();
+      ctx.strokeStyle = '#2e7d7b'; ctx.lineWidth = 1.6; ctx.stroke();
+    }
+  }
   // Landmark icons and names on the big map.
   if (!opts.follow) {
     ctx.font = 'bold 15px Verdana, sans-serif';

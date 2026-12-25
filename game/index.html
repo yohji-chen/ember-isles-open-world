@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Ember Isles — Relight the Seven Lanterns</title>
 <meta name="description" content="An original open-world adventure: explore Emberfall island on foot and by sail boat, help its people, and relight the seven great lanterns.">
 <link rel="icon" href="data:,">
@@ -10,6 +10,18 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+
+<!-- Touch controls: visible joystick + labelled buttons on coarse
+     pointers while playing (see style.css body.touch-ui). -->
+<div id="joyHint">左摇杆移动（推满加速）· 右拖视角</div>
+<div id="joyBase"><div id="joyKnob"></div></div>
+<div id="touchBtns">
+  <button id="btnMap" type="button">地图</button>
+  <button id="btnJump" type="button">跳跃</button>
+  <button id="btnInteract" type="button">交互</button>
+  <button id="btnAttack" type="button">攻击</button>
+</div>
+<button id="btnPause" type="button" aria-label="Pause">Ⅱ</button>
 
 <div id="hud" class="hidden">
   <div id="topbar">
@@ -23,17 +35,19 @@
   <div id="questCard">
     <div id="questKicker">QUEST</div>
     <div id="questTitle">The Dimming</div>
-    <div id="questText">Speak with Elder Maren in Lantern Village.</div>
+    <div id="questText">Follow the gold arrow and trail north to Elder Maren in Lantern Village. Talk to her (E / 交互).</div>
     <div id="questDistance"></div>
+    <div id="questHint"></div>
   </div>
   <canvas id="minimap" width="196" height="196"></canvas>
   <div id="compass"><span id="compassStrip">N · · · NE · · · E · · · SE · · · S · · · SW · · · W · · · NW · · · N</span><div id="compassNeedle">▼</div></div>
+  <div id="objectiveBanner"><span id="objectiveArrow">➤</span><span id="objectiveLabel">Find Elder Maren</span><span id="objectiveDist"></span></div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
   <div id="dialogue" class="hidden">
     <div id="dialogueName">Elder Maren</div>
     <div id="dialogueText"></div>
-    <div id="dialogueHint">E / Click — continue</div>
+    <div id="dialogueHint">E / tap — continue ▸</div>
   </div>
   <div id="vignette"></div>
   <div id="hurtFlash"></div>
@@ -48,14 +62,16 @@
       nest in the roads. Cross the island on foot and by sail boat — village, windmill,
       lighthouse, ruins, volcano and snowpeak — gather star shards, help its people,
       and bring the light back.</p>
+    <div id="firstGoal">✦ <b>First goal:</b> follow the gold arrow &amp; trail to <b>Elder Maren</b> in Lantern Village, then relight the <b>Village Lantern</b> — the first of seven.</div>
     <button id="playBtn">▶&nbsp; Begin the journey</button>
     <button id="continueBtn" class="hidden">Continue saved journey</button>
     <div id="controlsGrid">
       <span><b>W A S D</b> move</span><span><b>Mouse drag</b> camera</span>
       <span><b>Shift</b> sprint</span><span><b>Space</b> jump / glide</span>
-      <span><b>E</b> talk · use</span><span><b>F / Click</b> swing lantern</span>
+      <span><b>E</b> talk · use</span><span><b>F / Click</b> swing staff</span>
       <span><b>M</b> map</span><span><b>Esc</b> pause</span>
     </div>
+    <div id="touchHint">📱 Phone: left stick moves (push fully to sprint) · drag right side for camera · tap <b>交互</b> to talk / relight · <b>地图</b> map · <b>Ⅱ</b> pause</div>
   </div>
 </div>
 
@@ -63,7 +79,7 @@
   <div id="mapCard">
     <h2>Emberfall Island</h2>
     <canvas id="bigmap" width="560" height="560"></canvas>
-    <div id="mapHint">M or Esc to close · gold ◆ marks your quest</div>
+    <div id="mapHint">M / Esc / tap to close · gold ◆ quest · cyan ◆ star shards · ○ villagers</div>
   </div>
 </div>
 

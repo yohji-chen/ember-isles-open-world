@@ -17,8 +17,13 @@ function limb(b, x, y, z, heading, swing, len, thick, color, side) {
 export function drawPerson(b, x, y, z, heading, opts = {}) {
   const t = opts.time || 0;
   const speed = opts.speed || 0;
-  const walk = Math.sin(t * (4 + speed * 1.5)) * Math.min(1, speed / 5) * 0.75;
-  const bob = Math.abs(Math.sin(t * (4 + speed * 1.5))) * 0.09 * Math.min(1, speed / 5);
+  // Walk phase is integrated by the caller (phase += dt * strideRate) so
+  // speeding up or slowing down never makes the legs jump: sin(t*freq)
+  // would teleport the pose whenever speed, and so freq, changes.
+  const phase = opts.phase !== undefined ? opts.phase : t * (4 + speed * 1.5);
+  const walkAmp = Math.min(1, speed / 5);
+  const walk = Math.sin(phase) * walkAmp * 0.75;
+  const bob = Math.abs(Math.sin(phase)) * 0.09 * walkAmp;
   const tunic = opts.tunic || hexColor('#2e7d7b');
   const trousers = opts.trousers || hexColor('#5b4632');
   const hat = opts.hat;
