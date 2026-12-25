@@ -598,7 +598,10 @@ function updatePlayer(dt) {
   if (p.onBoat) {
     const thrust = iz * 8.5;
     boat.speed = damp(boat.speed, thrust, 1.1, dt);
-    boat.heading += ix * dt * (0.55 + Math.abs(boat.speed) * 0.05) * (boat.speed < 0 ? -1 : 1);
+    // Steer toward the screen side pressed: with the camera behind the
+    // boat, screen-right is decreasing heading (see the basis vectors
+    // below), so D / stick-right subtracts. Reversing flips the rudder.
+    boat.heading -= ix * dt * (0.55 + Math.abs(boat.speed) * 0.05) * (boat.speed < 0 ? -1 : 1);
     const nx = boat.x + Math.sin(boat.heading) * boat.speed * dt;
     const nz = boat.z + Math.cos(boat.heading) * boat.speed * dt;
     if (heightAt(nx, nz) < -0.9) { boat.x = nx; boat.z = nz; }
@@ -620,9 +623,22 @@ function updatePlayer(dt) {
   const groundH = heightAt(p.x, p.z);
   const inWater = groundH < WATER_Y - 0.55;
   const maxSpeed = (sprint ? 13.5 : 8.2) * (inWater ? 0.45 : 1) * (slopeAt(p.x, p.z) > 0.85 ? 0.55 : 1);
+  // Camera-relative movement: input is read in screen space, never in
+  // the hero's facing space. From cameraPose()/mat4LookAt(), the
+  // camera looks along (sin yaw, cos yaw) and screen-right is
+  // (-cos yaw, sin yaw), so W / stick-up runs away from the camera
+  // (screen up), S toward it, and A/D / stick left-right run toward
+  // the screen edges. (The ix terms were previously sign-flipped, so
+  // left/right ran opposite the screen — it felt facing-relative.)
+  // Basis is the rendered yaw, not the drag target tYaw: it is what
+  // the player actually sees this frame, so screen directions stay
+  // true while the camera damps toward its target and the run curves
+  // naturally as the view swings. Using tYaw would rotate the run
+  // ahead of the visible camera. There is no feedback loop either
+  // way — the camera target never reads the hero's heading.
   const camYaw = state.camera.yaw;
-  const wx = Math.sin(camYaw) * iz + Math.cos(camYaw) * ix;
-  const wz = Math.cos(camYaw) * iz - Math.sin(camYaw) * ix;
+  const wx = Math.sin(camYaw) * iz - Math.cos(camYaw) * ix;
+  const wz = Math.cos(camYaw) * iz + Math.sin(camYaw) * ix;
   const moving = mag > 0.08;
   // Desired velocity from input, then damp the actual velocity vector
   // toward it (lambda 9/s on the ground, gentler in the air). The old
@@ -1137,6 +1153,9 @@ function frame(ts) {
     state.camera.dist = 30;
     sky.time = 0.7 + Math.sin(state.time * 0.01) * 0.04;
   }
+  // Damp the camera before moving the hero, so camera-relative input
+  // uses exactly the yaw rendered this frame (no one-frame lag).
+  updateCamera(dt);
   if (playing) {
     if (!shotMode) sky.update(dt); // screenshot staging stays deterministic
     // Substep at up to 60 Hz so slow frames still move at full speed
@@ -1168,7 +1187,6 @@ function frame(ts) {
     document.body.classList.toggle('touch-ui', touchUi);
   }
   particles.update(dt);
-  updateCamera(dt);
   render(dt);
 }
 // Debug/testing handle (also handy for curious players in devtools).

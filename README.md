@@ -25,7 +25,7 @@ are all procedural, rendered with a small hand-written WebGL engine.
 
 | Input | Action |
 | --- | --- |
-| W A S D | Move (W/S sail, A/D steer on the boat) |
+| W A S D | Move relative to the camera (W = screen up; W/S sail, A/D steer on the boat) |
 | Mouse drag / wheel | Camera orbit / zoom |
 | Shift | Sprint |
 | Space | Jump; hold in a fall to glide |
