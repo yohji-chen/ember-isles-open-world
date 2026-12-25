@@ -189,3 +189,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 }
 
 #titleCard, #pauseCard, #endingCard { max-height: 96vh; overflow-y: auto; }
+
+/* Damage numbers floating off hit sprites */
+#floaters { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+.floater { position: absolute; transform: translate(-50%, -100%); font: 800 20px/1 system-ui, sans-serif;
+  color: #ffe9b8; text-shadow: 0 2px 0 #7a2d10, 0 0 10px rgba(255,150,50,.8); }
+.floater.big { font-size: 30px; color: #ffb03a; }

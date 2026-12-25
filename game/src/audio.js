@@ -91,9 +91,19 @@ export class GameAudio {
     this.tone(392, 1.4, 'sine', 0.2); this.tone(587, 1.4, 'sine', 0.13, 0.05);
     this.tone(784, 1.8, 'triangle', 0.12, 0.12);
   }
-  swing() { this.tone(620, 0.14, 'sawtooth', 0.035, 0, 180); }
-  hit() { this.tone(180, 0.18, 'square', 0.1, 0, 70); }
+  // Combo steps rise in pitch so a three-hit string sounds like one.
+  swing(step = 0) {
+    const base = [620, 760, 940][step] || 620;
+    this.tone(base, 0.14, 'sawtooth', 0.035, 0, base * 0.3);
+    if (step === 2) this.tone(1560, 0.2, 'triangle', 0.05, 0.02, 520);
+  }
+  hit(step = 0) {
+    const base = [180, 220, 300][step] || 180;
+    this.tone(base, 0.18, 'square', 0.1, 0, base * 0.4);
+    if (step === 2) this.tone(90, 0.3, 'sine', 0.16, 0, 45);
+  }
   hurt() { this.tone(240, 0.3, 'sawtooth', 0.12, 0, 110); }
+  alert() { this.tone(1180, 0.09, 'triangle', 0.07); this.tone(1560, 0.13, 'triangle', 0.07, 0.09); }
   splash() { this.tone(300, 0.35, 'sine', 0.08, 0, 90); }
   talk() { this.tone(660, 0.09, 'triangle', 0.08); this.tone(880, 0.12, 'triangle', 0.07, 0.07); }
   levelUp() { [440, 554, 659, 880].forEach((f, i) => this.tone(f, 0.6, 'triangle', 0.15, i * 0.09)); }

@@ -29,6 +29,19 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
   const hat = opts.hat;
   const scale = opts.scale || 1;
   const baseY = y + bob * scale;
+  // Combo pose: each swing twists the upper body a different way.
+  // Step 0 sweeps left-to-right, step 1 answers right-to-left, step 2
+  // is an overhead chop with a forward lean. ap eases out so the
+  // strike snaps and the recovery settles.
+  const combo = opts.combo || 0;
+  const apRaw = opts.attack ? Math.min(1, Math.max(0, opts.attackT || 0)) : 0;
+  const ap = 1 - Math.pow(1 - apRaw, 3);
+  const twist = !opts.attack ? 0
+    : combo === 0 ? -0.55 + ap * 1.15
+    : combo === 1 ? 0.6 - ap * 1.2
+    : Math.sin(ap * Math.PI) * 0.12;
+  const lean = opts.attack && combo === 2 ? -0.18 + ap * 0.55 : 0;
+  const upper = heading + twist;
   // Blob shadow anchors the character to the ground.
   b.disc(x, y + 0.06, z, 0.72 * scale, hexColor('#2c4426'), 12);
   limb(b, x, baseY + 0.95 * scale, z, heading, walk, 0.95 * scale, 0.3 * scale, trousers, -0.24 * scale);
@@ -36,21 +49,25 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
   if (opts.hero) {
     // Ember-red scarf and cloak: the hero must read against green hills.
     const scarf = hexColor('#d94f2e');
-    b.box(x, baseY + 1.94 * scale, z, 0.86 * scale, 0.34 * scale, 0.62 * scale, scarf, { ry: heading, emissive: 0.12 });
-    const sway = Math.sin(t * 3.2) * 0.12 * Math.min(1, speed / 6 + 0.3);
-    b.box(x - Math.sin(heading) * 0.42 * scale, baseY + 1.28 * scale, z - Math.cos(heading) * 0.42 * scale,
-      0.8 * scale, 1.5 * scale, 0.14, shadeColor(scarf, 0.88), { ry: heading, rx: 0.16 + sway });
+    b.box(x, baseY + 1.94 * scale, z, 0.86 * scale, 0.34 * scale, 0.62 * scale, scarf, { ry: upper, emissive: 0.12 });
+    const sway = Math.sin(t * 3.2) * 0.12 * Math.min(1, speed / 6 + 0.3)
+      + (opts.attack ? Math.sin(ap * Math.PI) * 0.85 : 0);
+    b.box(x - Math.sin(upper) * 0.42 * scale, baseY + 1.28 * scale, z - Math.cos(upper) * 0.42 * scale,
+      0.8 * scale, 1.5 * scale, 0.14, shadeColor(scarf, 0.88), { ry: upper, rx: 0.16 + sway, rz: twist * 0.7 });
   }
   // Torso with a belt and a satchel strap.
-  b.box(x, baseY + 1.42 * scale, z, 0.78 * scale, 1.0 * scale, 0.46 * scale, tunic, { ry: heading });
-  b.box(x, baseY + 1.02 * scale, z, 0.82 * scale, 0.18 * scale, 0.5 * scale, hexColor('#6b4a2f'), { ry: heading });
-  const armSwing = opts.attack ? -2.2 + (opts.attackT || 0) * 3.2 : -walk * 0.8;
-  limb(b, x, baseY + 1.82 * scale, z, heading, armSwing, 0.85 * scale, 0.24 * scale, shadeColor(tunic, 0.92), -0.52 * scale);
-  limb(b, x, baseY + 1.82 * scale, z, heading, opts.holdingStaff ? -0.55 : walk * 0.8,
+  b.box(x, baseY + 1.42 * scale, z, 0.78 * scale, 1.0 * scale, 0.46 * scale, tunic, { ry: upper, rx: lean });
+  b.box(x, baseY + 1.02 * scale, z, 0.82 * scale, 0.18 * scale, 0.5 * scale, hexColor('#6b4a2f'), { ry: upper });
+  const armSwing = !opts.attack ? -walk * 0.8
+    : combo === 2 ? -2.9 + ap * 3.9 : -2.2 + ap * 3.2;
+  limb(b, x, baseY + 1.82 * scale, z, upper, armSwing, 0.85 * scale, 0.24 * scale, shadeColor(tunic, 0.92), -0.52 * scale);
+  const staffSwing = opts.attack ? -0.55 - Math.sin(ap * Math.PI) * 0.9
+    : opts.holdingStaff ? -0.55 : walk * 0.8;
+  limb(b, x, baseY + 1.82 * scale, z, upper, staffSwing,
     0.85 * scale, 0.24 * scale, shadeColor(tunic, 0.92), 0.52 * scale);
   // Head, hair and a face that reads at screenshot distance.
   const hy = baseY + 2.28 * scale;
-  b.box(x, hy, z, 0.62 * scale, 0.62 * scale, 0.58 * scale, SKIN, { ry: heading });
+  b.box(x, hy, z, 0.62 * scale, 0.62 * scale, 0.58 * scale, SKIN, { ry: heading + twist * 0.55, rx: lean * 0.6 });
   b.box(x - Math.sin(heading) * 0.05, hy + 0.34 * scale, z - Math.cos(heading) * 0.05,
     0.68 * scale, 0.24 * scale, 0.64 * scale, opts.hair || HAIR, { ry: heading });
   const fx = Math.sin(heading), fz = Math.cos(heading);
@@ -77,12 +94,22 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
     b.cone(hx, baseY + 2.98 * scale, hz, 0.4, 0.34, hexColor('#2e7d7b'), 4);
   }
   if (opts.sword) {
-    const hx = x - Math.cos(heading) * 0.58 * scale + fx * 0.4 * scale;
-    const hz = z + Math.sin(heading) * 0.58 * scale + fz * 0.4 * scale;
-    const tilt = opts.attack ? -1.9 + (opts.attackT || 0) * 3.4 : 0.5;
-    b.box(hx, baseY + 1.35 * scale, hz, 0.09, 1.5 * scale, 0.2, hexColor('#cfd8e3'),
-      { ry: heading, rx: tilt, emissive: 0.18 });
-    b.box(hx, baseY + 0.72 * scale, hz, 0.34, 0.1, 0.26, hexColor('#d99a3d'), { ry: heading, rx: tilt });
+    const hx = x - Math.cos(upper) * 0.58 * scale + Math.sin(upper) * 0.4 * scale;
+    const hz = z + Math.sin(upper) * 0.58 * scale + Math.cos(upper) * 0.4 * scale;
+    // Step 0/1: horizontal sweeps in opposite directions (ry arc).
+    // Step 2: overhead chop (rx arc), longer and ember-bright.
+    const tilt = !opts.attack ? 0.5
+      : combo === 2 ? -2.7 + ap * 4.1 : -1.55 + Math.sin(ap * Math.PI) * 0.35;
+    const sweep = !opts.attack ? 0
+      : combo === 0 ? 1.25 - ap * 2.5
+      : combo === 1 ? -1.25 + ap * 2.5 : 0;
+    const blade = !opts.attack ? hexColor('#cfd8e3')
+      : [hexColor('#ffd97a'), hexColor('#7fe3e0'), hexColor('#ff7a3c')][combo];
+    const blen = (combo === 2 && opts.attack ? 1.85 : 1.5) * scale;
+    b.box(hx, baseY + 1.35 * scale, hz, 0.09, blen, 0.2, blade,
+      { ry: upper + sweep, rx: tilt, emissive: opts.attack ? 0.85 : 0.18 });
+    b.box(hx, baseY + 0.72 * scale, hz, 0.34, 0.1, 0.26, hexColor('#d99a3d'),
+      { ry: upper + sweep, rx: tilt });
   }
 }
 

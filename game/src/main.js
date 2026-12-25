@@ -13,7 +13,7 @@ import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { GameAudio } from './audio.js';
 import { drawMap } from './minimap.js';
-import { clamp, damp, angleDamp, dist2d, hexColor, mat4Perspective, mat4LookAt, mat4Multiply, composeMatrix } from './math.js';
+import { clamp, damp, angleDamp, dist2d, hexColor, shadeColor, mat4Perspective, mat4LookAt, mat4Multiply, composeMatrix } from './math.js';
 import { Rng } from './random.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,7 +80,8 @@ const state = {
   player: {
     x: 0, z: 116, y: 0, vy: 0, vx: 0, vz: 0, heading: Math.PI, speed: 0,
     walkPhase: 0,
-    hearts: 5, maxHearts: 5, attackT: 0, hurtT: 0, gliding: false, onBoat: false,
+    hearts: 5, maxHearts: 5, attackT: 0, attackDur: 0.34, comboStep: 0, comboT: 0,
+    hurtT: 0, gliding: false, onBoat: false,
   },
   // Camera: yaw/pitch/dist are what renders; tYaw/tPitch/tDist are where
   // input wants it. Each frame the rendered values damp toward the
@@ -112,6 +113,7 @@ function spawnSprites() {
         x: cx + rng.range(-9, 9), z: cz + rng.range(-9, 9),
         homeX: cx, homeZ: cz, hp: 3, heading: rng.range(0, 6.28),
         state: 'idle', t: rng.range(0, 3), hurtT: 0, attackCd: 0, alive: true, respawnT: 0,
+        aggro: false, alertT: 0,
       });
     }
   }
@@ -522,31 +524,61 @@ $('freeRoamBtn').addEventListener('click', () => {
 });
 
 // ---- Combat & movement ----
+// Three-hit combo: sweep, backhand sweep, overhead chop. Pressing
+// attack again within 0.8 s of the last swing (or in its recovery
+// tail) advances the string; letting the window lapse resets it.
+// Step 3 hits harder, knocks sprites flying and briefly freezes
+// time (hitstop). Attacking mid-air always becomes the chop and
+// dives, so jumping into a fight feels deliberate.
+const COMBO = [
+  { dur: 0.34, dmg: 1, knock: 1.7, range: 3.7, arc: 0.2, lunge: 3.2, color: [1, 0.85, 0.45] },
+  { dur: 0.34, dmg: 1, knock: 1.7, range: 3.7, arc: 0.2, lunge: 3.2, color: [0.5, 0.9, 0.9] },
+  { dur: 0.46, dmg: 1.5, knock: 4.6, range: 4.1, arc: -0.05, lunge: 5.2, color: [1, 0.5, 0.22] },
+];
+let hitstop = 0;
+const floaters = []; // damage numbers, projected in render()
 function attack() {
   const p = state.player;
-  if (p.attackT > 0 || p.onBoat) return;
-  p.attackT = 0.38;
-  audio.swing();
+  if (p.onBoat || p.attackT > 0.13) return; // recovery tail can chain
+  const floor = Math.max(heightAt(p.x, p.z), WATER_Y - 0.55);
+  const airborne = p.y > floor + 0.35;
+  p.comboStep = airborne ? 2 : (p.comboT > 0 ? (p.comboStep + 1) % 3 : 0);
+  const step = COMBO[p.comboStep];
+  p.attackDur = step.dur;
+  p.attackT = step.dur;
+  p.comboT = step.dur + 0.8;
+  audio.swing(p.comboStep);
   const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+  if (airborne) p.vy = Math.min(p.vy, -7.5); // dive chop
+  else { p.vx += fx * step.lunge; p.vz += fz * step.lunge; }
+  let hitAny = false;
   for (const s of sprites) {
     if (!s.alive) continue;
     const d = dist2d(p.x, p.z, s.x, s.z);
     const dot = ((s.x - p.x) * fx + (s.z - p.z) * fz) / (d || 1);
-    if (d < 3.6 && dot > 0.25) {
-      s.hp--;
-      s.hurtT = 0.25;
-      s.x += fx * 2.4; s.z += fz * 2.4;
-      particles.burst(s.x, heightAt(s.x, s.z) + 1.4, s.z, [1, 0.55, 0.2], 16, 3);
-      audio.hit();
+    if (d < step.range && dot > step.arc && Math.abs(p.y - heightAt(s.x, s.z)) < 4.5) {
+      hitAny = true;
+      s.aggro = true; s.alertT = 0;
+      s.hp -= step.dmg;
+      s.hurtT = 0.28;
+      s.x += fx * step.knock; s.z += fz * step.knock;
+      const sy = heightAt(s.x, s.z) + 1.5;
+      particles.burst(s.x, sy, s.z, step.color, p.comboStep === 2 ? 30 : 16, p.comboStep === 2 ? 5 : 3.2);
+      particles.burst(s.x, sy, s.z, [1, 1, 1], 6, 2.2);
+      floaters.push({ x: s.x, y: sy + 1.1, z: s.z, t: 0,
+        text: p.comboStep === 2 ? '1.5!' : '1', big: p.comboStep === 2 });
+      audio.hit(p.comboStep);
       if (s.hp <= 0) {
         s.alive = false; s.respawnT = 45; state.kills++;
-        particles.burst(s.x, heightAt(s.x, s.z) + 1.4, s.z, [1, 0.75, 0.3], 42, 4.6);
+        particles.burst(s.x, sy, s.z, [1, 0.75, 0.3], 42, 4.6);
         if (state.kills % 6 === 0 && p.hearts < p.maxHearts) {
           p.hearts++; toast('♥ Warmth restored', 'The lantern light mends you');
         }
       }
     }
   }
+  if (hitAny && p.comboStep === 2) hitstop = 0.07;
+  if (p.comboStep === 2) p.comboT = 0; // string ends; next press restarts
 }
 function jump() {
   const p = state.player;
@@ -588,7 +620,23 @@ function collide(x, z, radius) {
 function updatePlayer(dt) {
   const p = state.player;
   p.attackT = Math.max(0, p.attackT - dt);
+  p.comboT = Math.max(0, p.comboT - dt);
+  if (p.comboT <= 0 && p.attackT <= 0) p.comboStep = 0;
   p.hurtT = Math.max(0, p.hurtT - dt);
+  if (p.attackT > 0) {
+    // Glowing tip trail along the swing arc, coloured per combo step.
+    const prog = 1 - p.attackT / p.attackDur;
+    const sweepA = p.comboStep === 0 ? 1.25 - prog * 2.5
+      : p.comboStep === 1 ? -1.25 + prog * 2.5 : 0;
+    const a = p.heading + sweepA;
+    const tipY = p.comboStep === 2
+      ? p.y + 3.4 - prog * 2.6 : p.y + 1.9 + Math.sin(prog * Math.PI) * 0.5;
+    for (let i = 0; i < 3; i++) {
+      particles.spawn(p.x + Math.sin(a) * 2.5, tipY, p.z + Math.cos(a) * 2.5,
+        { color: COMBO[p.comboStep].color, vy: 0.2, spread: 0.35,
+          ttl: 0.32, size: p.comboStep === 2 ? 1.15 : 0.85, gravity: 0, drag: 2.5 });
+    }
+  }
   let ix = 0, iz = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
@@ -737,7 +785,7 @@ function updateSprites(dt) {
     if (!s.alive) {
       s.respawnT -= dt;
       if (s.respawnT <= 0 && dist2d(p.x, p.z, s.homeX, s.homeZ) > 46) {
-        s.alive = true; s.hp = 3; s.x = s.homeX; s.z = s.homeZ;
+        s.alive = true; s.hp = 3; s.x = s.homeX; s.z = s.homeZ; s.aggro = false; s.alertT = 0;
       }
       continue;
     }
@@ -745,6 +793,25 @@ function updateSprites(dt) {
     s.attackCd = Math.max(0, s.attackCd - dt);
     const d = dist2d(s.x, s.z, p.x, p.z);
     const nightBoost = sky.isNight ? 1.35 : 1;
+    // Spotted! A fresh sprite that notices the hero pops a bouncing
+    // '!' and freezes for a second before charging, giving the
+    // player a beat to react. Sprites already hurt/fighting skip
+    // the pause; losing the hero (34 m) resets it so the next
+    // encounter alerts again.
+    if (d > 34) { s.aggro = false; s.alertT = 0; }
+    if (d < 26 && !p.onBoat && !s.aggro) {
+      s.aggro = true;
+      if (s.hp >= 3 && s.hurtT <= 0) {
+        s.alertT = 1.0;
+        audio.alert();
+        particles.burst(s.x, heightAt(s.x, s.z) + 3.1, s.z, [1, 0.85, 0.25], 10, 1.6);
+      }
+    }
+    if (s.alertT > 0) {
+      s.alertT = Math.max(0, s.alertT - dt);
+      s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 7, dt);
+      continue; // frozen, staring: the player's reaction window
+    }
     if (d < 26 && !p.onBoat) {
       s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 4.2, dt);
       const speed = 4.6 * nightBoost;
@@ -893,7 +960,9 @@ function stageShot(name) {
     state.questIndex = 4;
     found(['village', 'harbor', 'farm', 'windmill', 'forest', 'camp']);
     p.x = 27; p.z = -90; p.heading = face(8, -130);
-    p.attackT = 0.16;
+    p.comboStep = 2; p.attackDur = 0.46; p.attackT = 0.33;
+    floaters.push({ x: 23.5, y: heightAt(23.5, -96) + 3.2, z: -96, t: -1.4, text: '1.5!', big: true });
+    particles.burst(23.5, heightAt(23.5, -96) + 1.8, -96, [1, 0.5, 0.22], 26, 4.4);
     state.camera = { yaw: p.heading - 0.18, pitch: 0.13, dist: 15 };
     const spots = [[19, -100], [31, -101], [17, -93], [34, -94]];
     spots.forEach(([sx, sz], i) => {
@@ -1085,7 +1154,48 @@ function render(dt) {
   }
   for (const s of sprites) {
     if (s.alive && dist2d(s.x, s.z, p.x, p.z) < 190) {
-      drawEmberSprite(dyn, s.x, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0);
+      const shake = s.hurtT > 0 ? Math.sin(state.time * 70 + s.x) * 0.14 : 0;
+      drawEmberSprite(dyn, s.x + shake, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0);
+      if (s.alertT > 0) {
+        // Big bouncing exclamation, readable even on a phone screen.
+        const bounce = Math.abs(Math.sin((1 - s.alertT) * 9)) * 0.45;
+        const pop = 1 + Math.sin(Math.min(1, (1 - s.alertT) * 4) * Math.PI) * 0.35;
+        const ay = heightAt(s.x, s.z) + 3.3 + bounce;
+        const face = state.camera.yaw;
+        dyn.box(s.x, ay + 0.72 * pop, s.z, 0.52 * pop, 1.5 * pop, 0.22,
+          hexColor('#ffd23c'), { ry: face, emissive: 1.6 });
+        dyn.box(s.x, ay - 0.38 * pop, s.z, 0.56 * pop, 0.56 * pop, 0.22,
+          hexColor('#ff5a3c'), { ry: face, emissive: 1.6 });
+      }
+    }
+  }
+  if (p.attackT > 0) {
+    // Swoosh arc: emissive segments trailing the blade, shrinking and
+    // darkening behind it. Sweeps are horizontal crescents (gold,
+    // then cyan); the chop is a vertical ember arc.
+    const prog = 1 - p.attackT / p.attackDur;
+    const cols = ['#ffd97a', '#7fe3e0', '#ff7a3c'];
+    for (let i = 0; i < 7; i++) {
+      const back = i * 0.045;
+      const q = prog - back;
+      if (q < 0) continue;
+      const fade = 1 - i / 7;
+      const col = shadeColor(hexColor(cols[p.comboStep]), 0.35 + fade * 0.65);
+      if (p.comboStep === 2) {
+        const tilt = -2.7 + (1 - Math.pow(1 - q, 3)) * 4.1;
+        const r = 2.6;
+        dyn.box(p.x + Math.sin(p.heading) * Math.sin(tilt) * r,
+          p.y + 1.7 + Math.cos(tilt) * r * 0.82,
+          p.z + Math.cos(p.heading) * Math.sin(tilt) * r,
+          0.24, 1.5 * fade + 0.3, 0.65, col,
+          { ry: p.heading, rx: tilt, emissive: 1.15 * fade });
+      } else {
+        const sweepA = (p.comboStep === 0 ? 1.25 - q * 2.5 : -1.25 + q * 2.5);
+        const a = p.heading + sweepA;
+        dyn.box(p.x + Math.sin(a) * 2.55, p.y + 2.0 + Math.sin(q * Math.PI) * 0.45,
+          p.z + Math.cos(a) * 2.55, 0.55, 0.85 * fade + 0.2, 0.14, col,
+          { ry: a, emissive: 1.15 * fade });
+      }
     }
   }
   for (const g of gulls) {
@@ -1097,7 +1207,7 @@ function render(dt) {
     time: state.time, speed: p.speed, phase: p.walkPhase,
     holdingStaff: true, sword: true, hero: true, scale: 1.16,
     tunic: hexColor('#2e7d7b'), hat: 'hood',
-    attack: p.attackT > 0, attackT: 1 - p.attackT / 0.38,
+    attack: p.attackT > 0, attackT: 1 - p.attackT / p.attackDur, combo: p.comboStep,
   });
   if (p.gliding) {
     // Lantern-glider canopy while holding Space in a fall.
@@ -1107,6 +1217,31 @@ function render(dt) {
   renderer.drawDynamic(dyn);
   renderer.endLit();
   renderer.drawPoints(viewProj, particles.data, particles.fill());
+  updateFloaters(viewProj, dt);
+}
+const floaterLayer = document.createElement('div');
+floaterLayer.id = 'floaters';
+document.body.appendChild(floaterLayer);
+function updateFloaters(m, dt) {
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.t += dt; if (f.t < 0) continue; f.y += dt * 1.7;
+    if (f.t > 0.85) { f.el?.remove(); floaters.splice(i, 1); continue; }
+    const cw = m[3] * f.x + m[7] * f.y + m[11] * f.z + m[15];
+    if (cw <= 0) { if (f.el) f.el.style.display = 'none'; continue; }
+    const nx = (m[0] * f.x + m[4] * f.y + m[8] * f.z + m[12]) / cw;
+    const ny = (m[1] * f.x + m[5] * f.y + m[9] * f.z + m[13]) / cw;
+    if (!f.el) {
+      f.el = document.createElement('div');
+      f.el.className = 'floater' + (f.big ? ' big' : '');
+      f.el.textContent = f.text;
+      floaterLayer.appendChild(f.el);
+    }
+    f.el.style.display = 'block';
+    f.el.style.left = `${(nx * 0.5 + 0.5) * innerWidth}px`;
+    f.el.style.top = `${(0.5 - ny * 0.5) * innerHeight}px`;
+    f.el.style.opacity = String(1 - f.t / 0.85);
+  }
 }
 
 // Ambient particle life: embers at lit lanterns, fireflies at night,
@@ -1161,6 +1296,9 @@ function frame(ts) {
   // tab-switch hitch still cannot teleport the hero.
   const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.34) : 0.016;
   lastTs = ts;
+  // Hitstop: the combo finisher freezes the world for a beat.
+  let simDt = dt;
+  if (hitstop > 0) { hitstop -= dt; simDt = dt * 0.12; }
   state.time += dt;
   const playing = state.mode === 'play' || state.mode === 'dialogue' || state.mode === 'ending';
   if (state.mode === 'title') {
@@ -1182,12 +1320,12 @@ function frame(ts) {
     if (!shotMode) sky.update(dt); // screenshot staging stays deterministic
     // Substep at up to 60 Hz so slow frames still move at full speed
     // without tunnelling, and integration is frame-rate independent.
-    const steps = Math.min(21, Math.max(1, Math.ceil(dt / (1 / 60))));
+    const steps = Math.min(21, Math.max(1, Math.ceil(simDt / (1 / 60))));
     for (let i = 0; i < steps; i++) {
       // In screenshot staging the hero and sprites hold their pose.
-      if (state.mode === 'play' && !shotMode) updatePlayer(dt / steps);
-      updateNpcs(dt / steps);
-      if (!shotMode) updateSprites(dt / steps);
+      if (state.mode === 'play' && !shotMode) updatePlayer(simDt / steps);
+      updateNpcs(simDt / steps);
+      if (!shotMode) updateSprites(simDt / steps);
     }
     ambientParticles(dt);
     audio.updateMusic(sky.isNight);
@@ -1208,11 +1346,11 @@ function frame(ts) {
   if (document.body.classList.contains('touch-ui') !== touchUi) {
     document.body.classList.toggle('touch-ui', touchUi);
   }
-  particles.update(dt);
+  particles.update(simDt);
   render(dt);
 }
 // Debug/testing handle (also handy for curious players in devtools).
-window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys,
+window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys, attack,
   get touchStick() { return touchStick; }, get touchCam() { return touchCam; } };
 if (shotMode) stageShot(shotMode);
 else refreshQuest();

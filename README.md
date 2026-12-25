@@ -55,14 +55,14 @@ how far it is, so you are never lost.
 | Shift | Sprint |
 | Space | Jump; hold in a fall to glide |
 | E | Talk, relight a lantern, board or leave the boat |
-| F or click | Swing the lantern staff |
+| F or click | Three-hit staff combo (sweep → backhand → overhead chop); attack mid-air to dive-chop |
 | M | Island map |
 | Esc | Pause (save, sound, restart) |
 
 On a phone, touch controls appear automatically: a visible left
 thumbstick moves (push it to the rim to sprint), dragging the right
 side of the screen orbits the camera, and labelled buttons tap
-交互 (talk / relight / sail), 攻击 (swing), 跳跃 (jump; hold to
+交互 (talk / relight / sail), 攻击 (tap repeatedly for the three-hit combo), 跳跃 (jump; hold to
 glide), 地图 (map) and Ⅱ (pause). Tapping dialogue advances it —
 and never attacks by accident. Movement and camera use frame-rate
 independent exponential damping, so walking, turning and dragging feel
