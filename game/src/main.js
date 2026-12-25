@@ -7,8 +7,8 @@ import { Renderer } from './renderer.js';
 import { GeometryBuilder } from './geometry.js';
 import { buildTerrain, heightAt, slopeAt, landmark, LANDMARKS, WATER_Y } from './world.js';
 import { buildScenery } from './props.js';
-import { drawPerson, drawEmberSprite, drawBoat, drawGull, drawStarShard, drawLanternPost } from './characters.js';
-import { LANTERNS, SHARDS, NPCS, QUESTS } from './story.js';
+import { drawPerson, drawEmberSprite, drawBoat, drawGull, drawStarShard, drawLanternPost, drawGoldenMoth } from './characters.js';
+import { LANTERNS, SHARDS, NPCS, QUESTS, WIND_RINGS, GOLDEN_MOTHS } from './story.js';
 import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { GameAudio } from './audio.js';
@@ -89,6 +89,9 @@ const state = {
   camera: { yaw: Math.PI, pitch: 0.34, dist: 15, tYaw: Math.PI, tPitch: 0.34, tDist: 15 },
   lanterns: LANTERNS.map((l) => ({ ...l, lit: false })),
   shards: SHARDS.map((s) => ({ ...s })),
+  rings: WIND_RINGS.map((r) => ({ ...r })),
+  moths: GOLDEN_MOTHS.map((m) => ({ ...m })),
+  eliteKills: 0,
   questIndex: 0,
   questTarget: null,
   metMaren: false,
@@ -103,15 +106,20 @@ const npcs = NPCS.map((n) => ({ ...n, heading: rng.range(0, 6.28), wanderT: rng.
 state.npcs = npcs;
 const sprites = [];
 function spawnSprites() {
+  // Five camps are ruled by a violet elite: same 31 sprites, but the
+  // first sprite of each great camp is a crowned brute (7 hp, harder
+  // hits, knockback-resistant) worth hunting for the collection book.
   const camps = [
-    [-52, -78, 5], [-128, -30, 3], [18, -122, 4], [-112, -128, 3],
-    [126, -104, 3], [150, 108, 3], [-120, 48, 2], [0, 78, 2], [84, 44, 2], [-88, 92, 2], [27, 101, 2],
+    [-52, -78, 5, 1], [-128, -30, 3, 0], [18, -122, 4, 1], [-112, -128, 3, 1],
+    [126, -104, 3, 1], [150, 108, 3, 1], [-120, 48, 2, 0], [0, 78, 2, 0], [84, 44, 2, 0], [-88, 92, 2, 0], [27, 101, 2, 0],
   ];
-  for (const [cx, cz, n] of camps) {
+  for (const [cx, cz, n, eliteCamp] of camps) {
     for (let i = 0; i < n; i++) {
+      const elite = !!eliteCamp && i === 0;
       sprites.push({
         x: cx + rng.range(-9, 9), z: cz + rng.range(-9, 9),
-        homeX: cx, homeZ: cz, hp: 3, heading: rng.range(0, 6.28),
+        homeX: cx, homeZ: cz, hp: elite ? 7 : 3, maxHp: elite ? 7 : 3, elite,
+        heading: rng.range(0, 6.28),
         state: 'idle', t: rng.range(0, 3), hurtT: 0, attackCd: 0, alive: true, respawnT: 0,
         aggro: false, alertT: 0,
       });
@@ -536,6 +544,8 @@ const COMBO = [
   { dur: 0.46, dmg: 1.5, knock: 4.6, range: 4.1, arc: -0.05, lunge: 5.2, color: [1, 0.5, 0.22] },
 ];
 let hitstop = 0;
+let rainbowT = 0; // seconds of rainbow left after a storm clears
+let prevWeather = 0;
 const floaters = []; // damage numbers, projected in render()
 function attack() {
   const p = state.player;
@@ -561,7 +571,8 @@ function attack() {
       s.aggro = true; s.alertT = 0;
       s.hp -= step.dmg;
       s.hurtT = 0.28;
-      s.x += fx * step.knock; s.z += fz * step.knock;
+      const knock = step.knock * (s.elite ? 0.4 : 1); // elites barely budge
+      s.x += fx * knock; s.z += fz * knock;
       const sy = heightAt(s.x, s.z) + 1.5;
       particles.burst(s.x, sy, s.z, step.color, p.comboStep === 2 ? 30 : 16, p.comboStep === 2 ? 5 : 3.2);
       particles.burst(s.x, sy, s.z, [1, 1, 1], 6, 2.2);
@@ -571,7 +582,15 @@ function attack() {
       if (s.hp <= 0) {
         s.alive = false; s.respawnT = 45; state.kills++;
         particles.burst(s.x, sy, s.z, [1, 0.75, 0.3], 42, 4.6);
-        if (state.kills % 6 === 0 && p.hearts < p.maxHearts) {
+        if (s.elite) {
+          state.eliteKills++;
+          particles.burst(s.x, sy + 1, s.z, [0.72, 0.5, 0.95], 46, 5.4);
+          particles.burst(s.x, sy + 1, s.z, [1, 0.85, 0.3], 30, 4);
+          audio.eliteDown();
+          p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+          toast('♛ Elite sprite scattered!', `${state.eliteKills}/5 elites · ♥ warmth restored`);
+          saveGame(true);
+        } else if (state.kills % 6 === 0 && p.hearts < p.maxHearts) {
           p.hearts++; toast('♥ Warmth restored', 'The lantern light mends you');
         }
       }
@@ -588,11 +607,11 @@ function jump() {
     particles.burst(p.x, p.y + 0.3, p.z, [0.85, 0.8, 0.65], 8, 1.6);
   }
 }
-function hurtPlayer(fromX, fromZ) {
+function hurtPlayer(fromX, fromZ, dmg = 0.5) {
   const p = state.player;
   if (p.hurtT > 0) return;
   p.hurtT = 1.1;
-  p.hearts -= 0.5;
+  p.hearts -= dmg;
   const a = Math.atan2(p.x - fromX, p.z - fromZ);
   p.x += Math.sin(a) * 2.2; p.z += Math.cos(a) * 2.2;
   $('hurtFlash').style.opacity = '1';
@@ -727,9 +746,13 @@ function updatePlayer(dt) {
   [nx, nz] = collide(nx, nz, 0.75);
   p.x = nx; p.z = nz;
   const floor = Math.max(heightAt(p.x, p.z), WATER_Y - 0.55);
-  const gliding = keys.has('Space') && p.vy < -1 && p.y > floor + 2.2;
+  const gliding = keys.has('Space') && p.vy < -0.6 && p.y > floor + 2.2;
   p.gliding = gliding;
-  p.vy -= (gliding ? 5.5 : 24) * dt;
+  // Gliding settles into a gentle sink (-2.6 m/s) instead of
+  // accelerating downward forever, so hilltop launches actually
+  // carry across valleys and through wind rings.
+  if (gliding) p.vy = damp(p.vy, -2.6, 2.4, dt);
+  else p.vy -= 24 * dt;
   p.y += p.vy * dt;
   if (p.y <= floor) {
     if (p.vy < -13) particles.burst(p.x, floor + 0.3, p.z, [0.85, 0.8, 0.65], 14, 2.2);
@@ -753,6 +776,79 @@ function updatePlayer(dt) {
       refreshHud();
     }
   }
+  // Golden moths: flutter around their anchor; walking through the
+  // glow catches one. The first waits on the harbor road, so a new
+  // player gets a small win inside the first thirty seconds.
+  for (const m of state.moths) {
+    if (m.taken) continue;
+    const [mx, my, mz] = mothPos(m);
+    if (dist2d(p.x, p.z, mx, mz) < 2.7 && Math.abs(p.y + 1.4 - my) < 3.2) {
+      m.taken = true;
+      const got = state.moths.filter((x) => x.taken).length;
+      particles.burst(mx, my, mz, [1, 0.85, 0.4], 30, 3);
+      particles.burst(mx, my, mz, [0.98, 0.72, 0.82], 16, 2.2);
+      audio.moth(got - 1);
+      if (got % 3 === 0 && p.hearts < p.maxHearts) p.hearts = Math.min(p.maxHearts, p.hearts + 0.5);
+      toast(`🦋 Golden moth ${got}/${state.moths.length}`,
+        got === 1 ? 'Lantern-moths love the light — nine hide at beloved places'
+        : got === state.moths.length ? 'Every moth found — they follow your lantern now'
+        : got % 3 === 0 ? '♥ A little warmth returns' : '');
+      saveGame(true);
+    }
+  }
+  // Wind rings: glide (or fall) through the hoop for a lift. Cleared
+  // rings stay cleared; every pass still boosts, with a short
+  // cooldown so one crossing cannot retrigger itself.
+  for (const r of state.rings) {
+    r.coolT = Math.max(0, r.coolT - dt);
+    if (r.coolT > 0 || p.onBoat) continue;
+    const cy = heightAt(r.x, r.z) + r.lift;
+    const dFlat = dist2d(p.x, p.z, r.x, r.z);
+    // The ring breathes: an updraft column under the hoop lifts a
+    // jumping hero through it, so rings are reachable from the
+    // ground, not only from perfect hilltop glides.
+    if (dFlat < 5.6 && p.y < cy + 1 && p.y > floor + 0.4) {
+      p.vy = Math.max(p.vy, 6.9); // strong enough to beat gravity each substep
+      if (Math.random() < 0.4) {
+        particles.spawn(r.x + (Math.random() - 0.5) * 7, p.y + Math.random() * 3,
+          r.z + (Math.random() - 0.5) * 7,
+          { color: [0.65, 0.95, 0.95], vy: 5.5, spread: 0.4, ttl: 0.9, size: 0.45, gravity: 0.6 });
+      }
+    }
+    if (dFlat < 19 && p.y <= floor + 0.4 && !r.hinted) {
+      r.hinted = true;
+      toast(`◎ ${r.name}`, 'Jump into the updraft under the ring, then glide through it');
+    }
+    const d3 = Math.hypot(p.x - r.x, p.y + 1.4 - cy, p.z - r.z);
+    if (d3 < 3.7 && p.y > floor + 1.1) {
+      r.coolT = 2.5;
+      p.vy = Math.max(p.vy, 7.2);
+      const sp = Math.hypot(p.vx, p.vz);
+      const bx = sp > 2 ? p.vx / sp : Math.sin(r.axis);
+      const bz = sp > 2 ? p.vz / sp : Math.cos(r.axis);
+      p.vx += bx * 6.5; p.vz += bz * 6.5;
+      particles.burst(r.x, cy, r.z, [0.5, 0.95, 0.95], 36, 4.2);
+      particles.burst(r.x, cy, r.z, [1, 0.9, 0.55], 20, 3);
+      audio.ring();
+      if (!r.cleared) {
+        r.cleared = true;
+        const got = state.rings.filter((x) => x.cleared).length;
+        toast(`◎ ${r.name}!`, got === state.rings.length
+          ? 'Every wind ring flown — Wind Rider!'
+          : `${got}/${state.rings.length} wind rings · hold Space to glide to the next`);
+        saveGame(true);
+      } else {
+        floaters.push({ x: r.x, y: cy + 2.4, z: r.z, t: 0, text: '◎ lift!', big: false });
+      }
+    }
+  }
+}
+function mothPos(m) {
+  const t = state.time;
+  const x = m.x + Math.sin(t * 0.7 + m.phase) * 2.3;
+  const z = m.z + Math.cos(t * 0.53 + m.phase * 1.3) * 2.3;
+  const y = heightAt(m.x, m.z) + 2.1 + Math.sin(t * 1.9 + m.phase) * 0.55;
+  return [x, y, z];
 }
 
 function updateNpcs(dt) {
@@ -785,7 +881,7 @@ function updateSprites(dt) {
     if (!s.alive) {
       s.respawnT -= dt;
       if (s.respawnT <= 0 && dist2d(p.x, p.z, s.homeX, s.homeZ) > 46) {
-        s.alive = true; s.hp = 3; s.x = s.homeX; s.z = s.homeZ; s.aggro = false; s.alertT = 0;
+        s.alive = true; s.hp = s.maxHp; s.x = s.homeX; s.z = s.homeZ; s.aggro = false; s.alertT = 0;
       }
       continue;
     }
@@ -801,7 +897,7 @@ function updateSprites(dt) {
     if (d > 34) { s.aggro = false; s.alertT = 0; }
     if (d < 26 && !p.onBoat && !s.aggro) {
       s.aggro = true;
-      if (s.hp >= 3 && s.hurtT <= 0) {
+      if (s.hp >= s.maxHp && s.hurtT <= 0) {
         s.alertT = 1.0;
         audio.alert();
         particles.burst(s.x, heightAt(s.x, s.z) + 3.1, s.z, [1, 0.85, 0.25], 10, 1.6);
@@ -814,11 +910,11 @@ function updateSprites(dt) {
     }
     if (d < 26 && !p.onBoat) {
       s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 4.2, dt);
-      const speed = 4.6 * nightBoost;
-      if (d > 2.1) { s.x += Math.sin(s.heading) * speed * dt; s.z += Math.cos(s.heading) * speed * dt; }
+      const speed = (s.elite ? 5.3 : 4.6) * nightBoost;
+      if (d > (s.elite ? 3.0 : 2.1)) { s.x += Math.sin(s.heading) * speed * dt; s.z += Math.cos(s.heading) * speed * dt; }
       else if (s.attackCd <= 0) {
-        s.attackCd = 1.15;
-        hurtPlayer(s.x, s.z);
+        s.attackCd = s.elite ? 1.35 : 1.15;
+        hurtPlayer(s.x, s.z, s.elite ? 1 : 0.5);
       }
     } else {
       s.t -= dt;
@@ -837,13 +933,36 @@ function openMap() {
   $('mapOverlay').classList.remove('hidden');
   drawMap($('bigmap'), { ...state, questTarget: state.questTarget }, {});
 }
+// The collection book: nine badges that turn wandering into goals.
+// Progress is derived from state, so old saves earn badges retroactively.
+function achievements() {
+  const lit = state.lanterns.filter((l) => l.lit).length;
+  const shards = state.shards.filter((s) => s.taken).length;
+  const rings = state.rings.filter((r) => r.cleared).length;
+  const moths = state.moths.filter((m) => m.taken).length;
+  return [
+    ['✦', 'First Light', lit, 1], ['☀', 'Lantern Keeper', lit, 7],
+    ['◆', 'Shard Hunter', shards, 12], ['💎', 'Star Collector', shards, 24],
+    ['🦋', 'Moth Friend', moths, 9], ['◎', 'Wind Rider', rings, 8],
+    ['♛', 'Elite Hunter', state.eliteKills, 5], ['⚔', 'Sprite Scatterer', state.kills, 25],
+    ['⌂', 'Explorer', state.discovered.size, LANDMARKS.length],
+  ];
+}
 function openPause() {
   state.mode = 'pause';
   $('pause').classList.remove('hidden');
   const got = state.shards.filter((s) => s.taken).length;
+  const rings = state.rings.filter((r) => r.cleared).length;
+  const moths = state.moths.filter((m) => m.taken).length;
   $('pauseStats').innerHTML =
-    `Lanterns relit: ${state.lanterns.filter((l) => l.lit).length}/7 · Star shards: ${got}/${state.shards.length}<br>` +
-    `Ember sprites scattered: ${state.kills} · Landmarks found: ${state.discovered.size}/${LANDMARKS.length}<br>Quest: ${currentQuest().title}`;
+    `Lanterns ${state.lanterns.filter((l) => l.lit).length}/7 · Shards ${got}/${state.shards.length} · ` +
+    `Moths ${moths}/${state.moths.length} · Wind rings ${rings}/${state.rings.length}<br>` +
+    `Sprites scattered ${state.kills} (elites ${state.eliteKills}/5) · Landmarks ${state.discovered.size}/${LANDMARKS.length}<br>Quest: ${currentQuest().title}`;
+  $('pauseAchievements').innerHTML = achievements().map(([icon, name, cur, goal]) => {
+    const done = cur >= goal;
+    return `<div class="badge${done ? ' done' : ''}"><span class="badgeIcon">${icon}</span>` +
+      `<span class="badgeName">${name}</span><span class="badgeProg">${Math.min(cur, goal)}/${goal}</span></div>`;
+  }).join('');
 }
 function closeOverlay() {
   $('mapOverlay').classList.add('hidden');
@@ -871,6 +990,9 @@ function saveGame(quiet) {
       questIndex: state.questIndex, metMaren: state.metMaren, kills: state.kills,
       lanterns: state.lanterns.map((l) => l.lit),
       shards: state.shards.map((s) => s.taken),
+      rings: state.rings.map((r) => r.cleared),
+      moths: state.moths.map((m) => m.taken),
+      eliteKills: state.eliteKills,
       skyTime: sky.time,
     }));
   } catch { if (!quiet) toast('Save unavailable', 'This browser blocks local storage'); }
@@ -887,6 +1009,9 @@ function loadGame() {
     state.kills = s.kills || 0;
     s.lanterns?.forEach((lit, i) => { if (state.lanterns[i]) state.lanterns[i].lit = !!lit; });
     s.shards?.forEach((taken, i) => { if (state.shards[i]) state.shards[i].taken = !!taken; });
+    s.rings?.forEach((cleared, i) => { if (state.rings[i]) state.rings[i].cleared = !!cleared; });
+    s.moths?.forEach((taken, i) => { if (state.moths[i]) state.moths[i].taken = !!taken; });
+    state.eliteKills = s.eliteKills || 0;
     if (typeof s.skyTime === 'number') sky.time = s.skyTime;
     return true;
   } catch { return false; }
@@ -905,6 +1030,9 @@ function startGame(continueSave) {
     p.x = 3; p.z = 136; p.y = heightAt(3, 136); p.vy = 0;
     p.heading = Math.PI; p.speed = 0; p.vx = 0; p.vz = 0;
     p.hearts = p.maxHearts; p.onBoat = false;
+    state.rings.forEach((r) => { r.cleared = false; r.coolT = 0; });
+    state.moths.forEach((m) => { m.taken = false; });
+    state.eliteKills = 0;
     const yaw0 = Math.PI + 0.3;
     state.camera = { yaw: yaw0, pitch: 0.2, dist: 13, tYaw: yaw0, tPitch: 0.2, tDist: 13 };
   }
@@ -952,6 +1080,8 @@ function stageShot(name) {
     p.speed = 6;
     state.camera = { yaw: p.heading + 0.14, pitch: 0.19, dist: 12.5 };
     state.shards.slice(0, 5).forEach((s) => { s.taken = true; });
+    state.moths.slice(0, 3).forEach((m) => { m.taken = true; });
+    state.rings[0].cleared = true;
   } else if (name === 'ruins') {
     // Golden-hour combat at Emberkeep: hero mid-swing in the open,
     // ember sprites closing from three sides, broken towers behind.
@@ -961,7 +1091,7 @@ function stageShot(name) {
     found(['village', 'harbor', 'farm', 'windmill', 'forest', 'camp']);
     p.x = 27; p.z = -90; p.heading = face(8, -130);
     p.comboStep = 2; p.attackDur = 0.46; p.attackT = 0.33;
-    floaters.push({ x: 23.5, y: heightAt(23.5, -96) + 3.2, z: -96, t: -1.4, text: '1.5!', big: true });
+    floaters.push({ x: 23.5, y: heightAt(23.5, -96) + 3.2, z: -96, t: -4.65, text: '1.5!', big: true });
     particles.burst(23.5, heightAt(23.5, -96) + 1.8, -96, [1, 0.5, 0.22], 26, 4.4);
     state.camera = { yaw: p.heading - 0.18, pitch: 0.13, dist: 15 };
     const spots = [[19, -100], [31, -101], [17, -93], [34, -94]];
@@ -969,12 +1099,16 @@ function stageShot(name) {
       const s = sprites[i];
       s.alive = true; s.x = sx; s.z = sz;
       s.heading = Math.atan2(p.x - sx, p.z - sz);
+      if (i === 0) { s.elite = true; s.hp = 5.5; s.maxHp = 7; s.aggro = true; }
     });
+    state.moths.slice(0, 5).forEach((m) => { m.taken = true; });
+    state.rings.slice(0, 3).forEach((r) => { r.cleared = true; });
+    state.eliteKills = 1;
     state.shards.slice(0, 9).forEach((s) => { s.taken = true; });
   } else if (name === 'coast') {
     // Bright morning sail: boat big in the foreground, the whole
     // lighthouse and curving coast ahead, wake trailing.
-    sky.time = 0.5;
+    sky.time = 0.72; // golden hour: rainbow hangs opposite the sun, ahead of the boat
     state.lanterns.forEach((l, i) => { l.lit = i < 6; });
     state.questIndex = 7;
     found(['village', 'harbor', 'farm', 'windmill', 'forest', 'camp',
@@ -983,8 +1117,12 @@ function stageShot(name) {
     boat.x = 96; boat.z = 196; boat.heading = Math.atan2(168 - 96, 128 - 196);
     boat.speed = 6;
     p.x = boat.x; p.z = boat.z; p.heading = boat.heading; p.speed = 6;
-    state.camera = { yaw: boat.heading - 0.42, pitch: 0.24, dist: 20 };
+    state.camera = { yaw: boat.heading - 0.42, pitch: 0.17, dist: 24 };
     state.shards.slice(0, 15).forEach((s) => { s.taken = true; });
+    state.moths.slice(0, 7).forEach((m) => { m.taken = true; });
+    state.rings.slice(0, 6).forEach((r) => { r.cleared = true; });
+    state.eliteKills = 4;
+    rainbowT = 42; // post-storm rainbow over the coast
     for (let i = 0; i < 34; i++) {
       const back = i * 0.55;
       particles.spawn(
@@ -1007,6 +1145,9 @@ function stageShot(name) {
     }
     state.camera = { yaw: p.heading - 0.8, pitch: 0.06, dist: 10 };
     state.shards.slice(0, 19).forEach((s) => { s.taken = true; });
+    state.moths.forEach((m) => { m.taken = true; });
+    state.rings.forEach((r) => { r.cleared = true; });
+    state.eliteKills = 5;
   }
   // Optional staging overrides (?px=&pz=&yaw=&pitch=&dist=&time=) so
   // the maker can tune screenshot composition without code edits.
@@ -1152,10 +1293,70 @@ function render(dt) {
         { rx: Math.PI, emissive: 0.9 });
     }
   }
+  // Golden moths flutter at their anchors, trailing sparkle.
+  for (const m of state.moths) {
+    if (m.taken || dist2d(m.x, m.z, p.x, p.z) > 120) continue;
+    const [mx, my, mz] = mothPos(m);
+    drawGoldenMoth(dyn, mx, my, mz, state.time, m.phase);
+    dyn.sphere(mx, my, mz, 0.44 + Math.sin(state.time * 3 + m.phase) * 0.07,
+      hexColor('#ffe9a8'), { rings: 5, segments: 8, emissive: 0.55 });
+  }
+  // Wind rings: glowing hoops on the glide lines. Cyan until flown,
+  // soft green after; pennants on top so they read from the ground.
+  for (const r of state.rings) {
+    if (dist2d(r.x, r.z, p.x, p.z) > 260) continue;
+    const cy = heightAt(r.x, r.z) + r.lift + Math.sin(state.time * 1.3 + r.x) * 0.35;
+    const R = 3.3 + Math.sin(state.time * 2.2 + r.z) * 0.12;
+    const col = hexColor(r.cleared ? '#8fe388' : '#54d8e8');
+    const px = Math.cos(r.axis), pz = -Math.sin(r.axis); // ring-plane horizontal
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + state.time * 0.25;
+      const ox = px * Math.cos(a) * R, oy = Math.sin(a) * R, oz = pz * Math.cos(a) * R;
+      dyn.box(r.x + ox, cy + oy, r.z + oz, 0.98, 0.34, 0.34,
+        i % 3 === 0 ? hexColor('#ffd97a') : col,
+        { ry: r.axis, rz: a + Math.PI / 2, emissive: r.cleared ? 0.38 : 0.9 });
+    }
+    dyn.cone(r.x, cy + R + 0.7, r.z, 0.55, 1.5, hexColor('#ff8a5c'), 4,
+      { rx: Math.PI, emissive: 0.7 });
+    if (!r.cleared && dist2d(r.x, r.z, p.x, p.z) < 70 && Math.random() < 0.35) {
+      particles.spawn(r.x + (Math.random() - 0.5) * 5, cy + (Math.random() - 0.5) * 5,
+        r.z + (Math.random() - 0.5) * 5,
+        { color: [0.5, 0.95, 0.95], vy: 0.4, spread: 0.3, ttl: 1.1, size: 0.6, gravity: 0 });
+    }
+  }
+  // Rainbow after rain: a low-poly arc hung opposite the sun.
+  if (rainbowT > 0) {
+    const fade = Math.min(1, rainbowT / 6);
+    const sd = sky.sunDirection();
+    let dx = -sd[0], dz = -sd[2];
+    const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    const cx = p.x + dx * 215, cz = p.z + dz * 215;
+    const rx = dz, rz = -dx;
+    const bands = ['#ff6b5e', '#ffb03a', '#ffe066', '#7ed957', '#54b8e8', '#9a7ee8'];
+    bands.forEach((hex, band) => {
+      const R = 152 - band * 3.4;
+      const col = shadeColor(hexColor(hex), 0.62 + fade * 0.3);
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * Math.PI;
+        dyn.box(cx + rx * Math.cos(a) * R, Math.sin(a) * R * 0.56 - 4, cz + rz * Math.cos(a) * R,
+          9.5, 2.3, 1.6, col, { ry: Math.atan2(dx, dz), rz: a - Math.PI / 2, emissive: 0.34 * fade });
+      }
+    });
+  }
   for (const s of sprites) {
     if (s.alive && dist2d(s.x, s.z, p.x, p.z) < 190) {
       const shake = s.hurtT > 0 ? Math.sin(state.time * 70 + s.x) * 0.14 : 0;
-      drawEmberSprite(dyn, s.x + shake, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0);
+      drawEmberSprite(dyn, s.x + shake, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0, { elite: s.elite });
+      if (s.elite && (s.aggro || s.hp < s.maxHp)) {
+        // Elite health bar, billboarded to the camera.
+        const hy = heightAt(s.x, s.z) + 4.6;
+        const frac = Math.max(0, s.hp / s.maxHp);
+        dyn.box(s.x, hy, s.z, 3.4, 0.42, 0.16, hexColor('#2c1a30'), { ry: state.camera.yaw, emissive: 0.25 });
+        const off = (1 - frac) * 1.6;
+        dyn.box(s.x + Math.cos(state.camera.yaw) * off, hy, s.z - Math.sin(state.camera.yaw) * off,
+          3.2 * frac, 0.3, 0.2, hexColor(frac > 0.35 ? '#b06ee8' : '#ff5a3c'),
+          { ry: state.camera.yaw, emissive: 0.85 });
+      }
       if (s.alertT > 0) {
         // Big bouncing exclamation, readable even on a phone screen.
         const bounce = Math.abs(Math.sin((1 - s.alertT) * 9)) * 0.45;
@@ -1277,6 +1478,21 @@ function ambientParticles(dt) {
     particles.spawn(p.x + (Math.random() - 0.5) * 44, p.y + 7, p.z + (Math.random() - 0.5) * 44,
       { color: [0.98, 0.72, 0.82], vy: -0.7, spread: 0.8, ttl: 3.4, size: 0.6, gravity: -0.25 });
   }
+  // Storm clears in daylight -> rainbow for ~40 s, once per storm.
+  if (prevWeather > 0.35 && sky.weather <= 0.35 && sky.weatherTarget === 0 && !sky.isNight && rainbowT <= 0) {
+    rainbowT = 42;
+    toast('🌈 Rainbow over Emberfall', 'The island dries its eyes');
+    audio.quest();
+  }
+  prevWeather = sky.weather;
+  if (sky.isNight && Math.random() < dt * 0.22) {
+    // Shooting star streaking over the island.
+    const sx = p.x + (Math.random() - 0.5) * 160, sz = p.z - 90 - Math.random() * 60;
+    for (let i = 0; i < 9; i++) {
+      particles.spawn(sx - i * 2.4, 74 - i * 1.5, sz,
+        { color: [0.9, 0.95, 1], vx: 26, vy: -7, spread: 0.12, ttl: 0.85, size: 0.85 - i * 0.06, gravity: 0, drag: 0 });
+    }
+  }
   const vc = landmark('volcano');
   if (Math.random() < dt * 10 && dist2d(p.x, p.z, vc.x, vc.z) < 190) {
     particles.spawn(vc.x + (Math.random() - 0.5) * 8, heightAt(vc.x, vc.z) + 3, vc.z + (Math.random() - 0.5) * 8,
@@ -1346,11 +1562,13 @@ function frame(ts) {
   if (document.body.classList.contains('touch-ui') !== touchUi) {
     document.body.classList.toggle('touch-ui', touchUi);
   }
+  rainbowT = Math.max(0, rainbowT - dt);
   particles.update(simDt);
   render(dt);
 }
 // Debug/testing handle (also handy for curious players in devtools).
-window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys, attack,
+window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys, attack, interact, achievements,
+  get rainbowT() { return rainbowT; }, set rainbowT(v) { rainbowT = v; },
   get touchStick() { return touchStick; }, get touchCam() { return touchCam; } };
 if (shotMode) stageShot(shotMode);
 else refreshQuest();

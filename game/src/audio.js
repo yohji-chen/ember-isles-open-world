@@ -107,6 +107,22 @@ export class GameAudio {
   splash() { this.tone(300, 0.35, 'sine', 0.08, 0, 90); }
   talk() { this.tone(660, 0.09, 'triangle', 0.08); this.tone(880, 0.12, 'triangle', 0.07, 0.07); }
   levelUp() { [440, 554, 659, 880].forEach((f, i) => this.tone(f, 0.6, 'triangle', 0.15, i * 0.09)); }
+  // Wind ring: a rising whoosh-chime as the lift catches you.
+  ring() {
+    this.tone(523, 0.5, 'sine', 0.14, 0, 1046);
+    this.tone(784, 0.55, 'triangle', 0.12, 0.07, 1568);
+    this.tone(300, 0.4, 'sawtooth', 0.025, 0, 900);
+  }
+  // Golden moth: each one caught sings a step higher than the last.
+  moth(n = 0) {
+    const base = 660 * Math.pow(2, Math.min(n, 8) / 12);
+    this.tone(base, 0.35, 'sine', 0.15);
+    this.tone(base * 1.5, 0.45, 'triangle', 0.12, 0.09);
+  }
+  eliteDown() {
+    [392, 523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.55, 'triangle', 0.16, i * 0.08));
+    this.tone(98, 0.5, 'sine', 0.18, 0, 49);
+  }
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.value = m ? 0 : 0.5;

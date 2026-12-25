@@ -91,6 +91,25 @@ export function drawMap(canvas, state, opts = {}) {
       ctx.strokeStyle = 'rgba(20,60,60,.8)'; ctx.lineWidth = 1.1; ctx.stroke();
     }
   }
+  // Wind rings: hollow cyan hoops (green once flown); moths: gold dots.
+  if (state.rings) {
+    for (const r of state.rings) {
+      const [rx, ry] = project(r.x, r.z);
+      if (rx < 6 || ry < 6 || rx > S - 6 || ry > S - 6) continue;
+      ctx.beginPath(); ctx.arc(rx, ry, opts.follow ? 4.6 : 4.2, 0, Math.PI * 2);
+      ctx.strokeStyle = r.cleared ? '#5da653' : '#1f9db8'; ctx.lineWidth = 2.2; ctx.stroke();
+    }
+  }
+  if (state.moths) {
+    for (const m of state.moths) {
+      if (m.taken) continue;
+      const [mx, my] = project(m.x, m.z);
+      if (mx < 6 || my < 6 || mx > S - 6 || my > S - 6) continue;
+      ctx.beginPath(); ctx.arc(mx, my, opts.follow ? 3.2 : 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffb03a'; ctx.fill();
+      ctx.strokeStyle = 'rgba(122,59,30,.85)'; ctx.lineWidth = 1.1; ctx.stroke();
+    }
+  }
   // Villagers: small teal-ringed dots, so people are findable too.
   if (state.npcs) {
     for (const n of state.npcs) {

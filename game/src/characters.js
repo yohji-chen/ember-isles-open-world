@@ -113,21 +113,49 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
   }
 }
 
-export function drawEmberSprite(b, x, y, z, heading, time, hurt) {
-  const hover = Math.sin(time * 3.1 + x) * 0.28;
-  const body = hurt ? hexColor('#ffffff') : hexColor('#b93a0c');
-  b.disc(x, y + 0.07, z, 0.62, hexColor('#2c4426'), 12);
-  b.sphere(x, y + 1.12 + hover, z, 0.78, body, { rings: 6, segments: 10, emissive: 0.42, scaleY: 1.12 });
-  b.cone(x, y + 1.72 + hover, z, 0.5, 1.15, hexColor('#ffb03a'), 8, { emissive: 1.05 });
+export function drawEmberSprite(b, x, y, z, heading, time, hurt, opts = {}) {
+  // Elite sprites are the violet crowned brutes nesting at the great
+  // camps: bigger, tougher, and readable as a threat from far off.
+  const elite = !!opts.elite;
+  const sc = elite ? 1.55 : 1;
+  const hover = Math.sin(time * 3.1 + x) * 0.28 * sc;
+  const body = hurt ? hexColor('#ffffff') : elite ? hexColor('#6e2a8c') : hexColor('#b93a0c');
+  const flame = elite ? hexColor('#7fe3e0') : hexColor('#ffb03a');
+  b.disc(x, y + 0.07, z, 0.62 * sc, hexColor('#2c4426'), 12);
+  b.sphere(x, y + 1.12 * sc + hover, z, 0.78 * sc, body, { rings: 6, segments: 10, emissive: elite ? 0.55 : 0.42, scaleY: 1.12 });
+  b.cone(x, y + 1.72 * sc + hover, z, 0.5 * sc, 1.15 * sc, flame, 8, { emissive: 1.05 });
   const fx = Math.sin(heading), fz = Math.cos(heading);
   for (const side of [-1, 1]) {
-    b.box(x + fx * 0.62 + Math.cos(heading) * side * 0.28, y + 1.26 + hover,
-      z + fz * 0.62 - Math.sin(heading) * side * 0.28, 0.15, 0.23, 0.08,
-      hexColor('#3a1608'), { ry: heading });
+    b.box(x + fx * 0.62 * sc + Math.cos(heading) * side * 0.28 * sc, y + 1.26 * sc + hover,
+      z + fz * 0.62 * sc - Math.sin(heading) * side * 0.28 * sc, 0.15 * sc, 0.23 * sc, 0.08,
+      elite ? hexColor('#ff3b30') : hexColor('#3a1608'), { ry: heading, emissive: elite ? 0.9 : 0 });
     const flap = Math.sin(time * 14 + side) * 0.55;
-    b.box(x + Math.cos(heading) * side * 0.85, y + 1.25 + hover + flap * 0.3,
-      z - Math.sin(heading) * side * 0.85, 0.75, 0.08, 0.42,
-      hexColor('#ffd97a'), { ry: heading, rz: side * (0.5 + flap * 0.4), emissive: 0.4 });
+    b.box(x + Math.cos(heading) * side * 0.85 * sc, y + 1.25 * sc + hover + flap * 0.3 * sc,
+      z - Math.sin(heading) * side * 0.85 * sc, 0.75 * sc, 0.08, 0.42 * sc,
+      elite ? hexColor('#c9a7eb') : hexColor('#ffd97a'), { ry: heading, rz: side * (0.5 + flap * 0.4), emissive: 0.4 });
+  }
+  if (elite) {
+    // A crooked gold crown, so "that one is different" needs no words.
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + time * 0.4;
+      b.cone(x + Math.cos(a) * 0.6, y + 3.05 + hover, z + Math.sin(a) * 0.6,
+        0.17, 0.55, hexColor('#ffd23c'), 4, { emissive: 0.75 });
+    }
+  }
+}
+
+// A golden lantern-moth: tiny glowing body, broad soft wings, always
+// fluttering around its anchor point.
+export function drawGoldenMoth(b, x, y, z, time, phase = 0) {
+  const flap = Math.sin(time * 16 + phase) * 0.85;
+  const bob = Math.sin(time * 2.7 + phase) * 0.22;
+  b.sphere(x, y + bob, z, 0.3, hexColor('#ffd97a'), { rings: 5, segments: 8, emissive: 1.25, scaleY: 1.25 });
+  b.sphere(x, y + 0.34 + bob, z, 0.17, hexColor('#fff3c4'), { rings: 4, segments: 7, emissive: 1.1 });
+  for (const side of [-1, 1]) {
+    b.box(x + side * 0.72, y + 0.12 + bob + Math.abs(flap) * 0.18, z - 0.08,
+      1.3, 0.06, 0.85, hexColor('#f6c8dc'), { rz: side * flap, emissive: 0.55 });
+    b.box(x + side * 0.5, y - 0.16 + bob + Math.abs(flap) * 0.1, z - 0.42,
+      0.8, 0.05, 0.55, hexColor('#ffe9a8'), { rz: side * flap * 0.8, emissive: 0.5 });
   }
 }
 

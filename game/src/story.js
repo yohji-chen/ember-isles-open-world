@@ -120,3 +120,26 @@ export const QUESTS = [
     target: () => landmark('village'),
   },
 ];
+
+// Wind rings: glide through them for a lift and a chime. Eight rings
+// hang over the island's glide lines — hilltops, the lake, the coast —
+// so crossing Emberfall by air becomes its own little sport. `axis` is
+// the heading a glider flies through the ring on.
+export const WIND_RINGS = [
+  { id: 'village', name: 'Village Wind Ring', x: -30, z: 96, lift: 14, axis: -Math.PI / 2 },
+  { id: 'farm', name: 'Farm Wind Ring', x: -58, z: 86, lift: 13, axis: Math.PI / 2 },
+  { id: 'forest', name: 'Mothwood Wind Ring', x: -118, z: -56, lift: 17, axis: 0.7 },
+  { id: 'castle', name: 'Emberkeep Wind Ring', x: 18, z: -94, lift: 19, axis: Math.PI },
+  { id: 'volcano', name: 'Cinderpeak Wind Ring', x: -94, z: -126, lift: 20, axis: -0.8 },
+  { id: 'lake', name: 'Mirror Lake Wind Ring', x: 84, z: 6, lift: 16, axis: 0 },
+  { id: 'shrine', name: 'Shrine Wind Ring', x: 144, z: 94, lift: 15, axis: 0.6 },
+  { id: 'frostveil', name: 'Frostveil Wind Ring', x: 98, z: -82, lift: 19, axis: -2.2 },
+].map((r) => ({ ...r, cleared: false, coolT: 0 }));
+
+// Golden moths: nine lantern-moths flutter at beloved places. The
+// first waits on the harbor road, seconds from spawn — the island's
+// way of saying "look around, there is more than the quest".
+export const GOLDEN_MOTHS = [
+  [-2, 126], [10, 100], [-84, 98], [-118, 52], [-128, -16],
+  [72, 40], [122, 56], [8, -118], [-20, 158],
+].map(([x, z], i) => ({ id: i, x, z, taken: false, phase: i * 1.7 }));

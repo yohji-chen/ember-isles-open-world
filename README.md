@@ -19,11 +19,18 @@ sprites, gather 24 star shards, and relight every lantern.
 | Star shards to collect | 24 |
 | Quests in the story chain | 9 |
 | Villagers with dialogue | 6 |
-| Ember sprites nesting in camps and on roads | 31 |
+| Ember sprites nesting in camps and on roads (incl. 5 violet crowned elites) | 31 |
+| Wind rings to glide through for a lift | 8 |
+| Golden lantern-moths to catch | 9 |
+| Collection-book badges (pause menu) | 9 |
 
 Also in the world: a sail boat with wake and steering, swimming,
-gliding, a day/night cycle with stars, passing rain storms, fireflies
-and blossom petals, a live minimap and full island map painted from the
+gliding through eight wind rings that lift you back into the sky,
+golden moths fluttering at beloved places (the first waits on the
+harbor road), violet elite sprites ruling the great camps, a
+collection book of nine badges in the pause menu, a day/night cycle
+with stars and shooting stars, passing rain storms followed by
+rainbows, fireflies and blossom petals, a live minimap and full island map painted from the
 same heightfield as the terrain, a compass with a quest beacon, gold
 breadcrumb guidance to your objective, landmark signposts on first
 arrival, procedural music and ambience, and local save with continue.
@@ -43,9 +50,9 @@ node serve.ts        # then open http://localhost:8080
 
 Or serve the `game/` folder with any static HTTP server.
 
-**First goal:** follow the gold arrow and breadcrumb trail north to
-Elder Maren in Lantern Village, then relight the Village Lantern — the
-first of seven. A gold objective banner always shows where to go and
+**First goal:** catch the golden moth on the harbor road, follow the
+gold arrow and breadcrumb trail north to Elder Maren in Lantern
+Village, then relight the Village Lantern — the first of seven. A gold objective banner always shows where to go and
 how far it is, so you are never lost.
 
 | Input | Action |
