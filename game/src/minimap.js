@@ -110,6 +110,39 @@ export function drawMap(canvas, state, opts = {}) {
       ctx.strokeStyle = 'rgba(122,59,30,.85)'; ctx.lineWidth = 1.1; ctx.stroke();
     }
   }
+  // Gather nodes: green herb dots, cyan crystal diamonds (big map +
+  // nearby minimap), boss crown, event star, pony.
+  if (state.herbs) for (const h of state.herbs) {
+    if (h.taken) continue;
+    const [hx, hy] = project(h.x, h.z);
+    if (hx < 5 || hy < 5 || hx > S - 5 || hy > S - 5) continue;
+    ctx.beginPath(); ctx.arc(hx, hy, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#57b84a'; ctx.fill();
+  }
+  if (state.crystals) for (const c of state.crystals) {
+    if (c.taken) continue;
+    const [cx, cy] = project(c.x, c.z);
+    if (cx < 5 || cy < 5 || cx > S - 5 || cy > S - 5) continue;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 4); ctx.lineTo(cx + 3, cy); ctx.lineTo(cx, cy + 4); ctx.lineTo(cx - 3, cy);
+    ctx.closePath(); ctx.fillStyle = '#54d8e8'; ctx.fill();
+    ctx.strokeStyle = 'rgba(20,60,60,.8)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  if (!state.bossDefeated) {
+    const [bx, by] = project(18, -150);
+    if (bx > 8 && by > 8 && bx < S - 8 && by < S - 8) {
+      ctx.font = `${opts.follow ? 13 : 15}px Verdana, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('👑', bx, by + 5);
+    }
+  }
+  if (state.eventMarker) {
+    const [ex, ey] = project(state.eventMarker.x, state.eventMarker.z);
+    if (ex > 8 && ey > 8 && ex < S - 8 && ey < S - 8) {
+      ctx.font = 'bold 16px Verdana, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd23c'; ctx.fillText('★', ex, ey + 6);
+    }
+  }
   // Villagers: small teal-ringed dots, so people are findable too.
   if (state.npcs) {
     for (const n of state.npcs) {

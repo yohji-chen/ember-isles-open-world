@@ -7,8 +7,8 @@ import { Renderer } from './renderer.js';
 import { GeometryBuilder } from './geometry.js';
 import { buildTerrain, heightAt, slopeAt, landmark, LANDMARKS, WATER_Y } from './world.js';
 import { buildScenery } from './props.js';
-import { drawPerson, drawEmberSprite, drawBoat, drawGull, drawStarShard, drawLanternPost, drawGoldenMoth } from './characters.js';
-import { LANTERNS, SHARDS, NPCS, QUESTS, WIND_RINGS, GOLDEN_MOTHS } from './story.js';
+import { drawPerson, drawEmberSprite, drawBoat, drawGull, drawStarShard, drawLanternPost, drawGoldenMoth, drawPony, drawHerb, drawCrystal, drawCookpot } from './characters.js';
+import { LANTERNS, SHARDS, NPCS, QUESTS, WIND_RINGS, GOLDEN_MOTHS, HERBS, CRYSTALS, COOKPOTS, FISH_SPOTS, BOSS_HOME, PONY_HOME } from './story.js';
 import { Sky } from './sky.js';
 import { Particles } from './particles.js';
 import { GameAudio } from './audio.js';
@@ -92,6 +92,13 @@ const state = {
   rings: WIND_RINGS.map((r) => ({ ...r })),
   moths: GOLDEN_MOTHS.map((m) => ({ ...m })),
   eliteKills: 0,
+  // v5 growth & systems
+  xp: 0, level: 1, novaCd: 0,
+  inv: { herbs: 0, crystals: 0, fish: 0, tonics: 0, feasts: 0 },
+  gathered: 0, crafted: 0, fishCaught: 0, errandsDone: [],
+  herbs: HERBS.map((h) => ({ ...h })),
+  crystals: CRYSTALS.map((c) => ({ ...c })),
+  bossDefeated: false, rodePony: false, feastT: 0, staffPlus: 0, companion: false, whirlCd: 0, drops: [],
   questIndex: 0,
   questTarget: null,
   metMaren: false,
@@ -102,6 +109,15 @@ const state = {
   npcs: null, // filled below so the minimap can draw villagers
 };
 const boat = { x: -14, z: 186, heading: 0, speed: 0 }; // bow toward open sea
+const pony = { x: PONY_HOME.x, z: PONY_HOME.z, heading: Math.PI, speed: 0, phase: 0, riding: false };
+const projectiles = [];   // spitter / boss ember orbs
+const shockwaves = [];    // boss ground rings: jump them
+let fishing = null;       // { spot, phase: 'wait'|'bite', t }
+const islandEvent = { t: 55, kind: null, x: 0, z: 0, ends: 0, round: 0 };
+// Town safe zone: inside Lantern Village's lantern-light, wild sprites
+// lose interest and the hero slowly mends. Outside is the wilds.
+const inSafeZone = (x, z) => dist2d(x, z, 0, 96) < 34;
+const companion = { x: -128, z: -18, heading: 0, speed: 0, walkPhase: 0, shootCd: 1 };
 const npcs = NPCS.map((n) => ({ ...n, heading: rng.range(0, 6.28), wanderT: rng.range(2, 6), tx: n.x, tz: n.z, speed: 0, walkPhase: rng.range(0, 6.28) }));
 state.npcs = npcs;
 const sprites = [];
@@ -113,20 +129,38 @@ function spawnSprites() {
     [-52, -78, 5, 1], [-128, -30, 3, 0], [18, -122, 4, 1], [-112, -128, 3, 1],
     [126, -104, 3, 1], [150, 108, 3, 1], [-120, 48, 2, 0], [0, 78, 2, 0], [84, 44, 2, 0], [-88, 92, 2, 0], [27, 101, 2, 0],
   ];
+  let spawnIdx = 0;
   for (const [cx, cz, n, eliteCamp] of camps) {
     for (let i = 0; i < n; i++) {
       const elite = !!eliteCamp && i === 0;
+      // Enemy variety: teal spitters keep range and lob embers,
+      // magenta dashers telegraph then lunge. Elites stay chasers.
+      const kind = elite ? 'elite'
+        : spawnIdx % 7 === 3 ? 'spitter'
+        : spawnIdx % 7 === 5 ? 'dasher' : 'chaser';
+      spawnIdx++;
+      const hp = elite ? 7 : kind === 'dasher' ? 2 : 3;
       sprites.push({
         x: cx + rng.range(-9, 9), z: cz + rng.range(-9, 9),
-        homeX: cx, homeZ: cz, hp: elite ? 7 : 3, maxHp: elite ? 7 : 3, elite,
+        homeX: cx, homeZ: cz, hp, maxHp: hp, elite, kind,
         heading: rng.range(0, 6.28),
         state: 'idle', t: rng.range(0, 3), hurtT: 0, attackCd: 0, alive: true, respawnT: 0,
-        aggro: false, alertT: 0,
+        aggro: false, alertT: 0, shootCd: rng.range(1, 2.4), dashT: 0, dashCd: 0, vx: 0, vz: 0,
       });
     }
   }
 }
 spawnSprites();
+// The Ashen Warden, boss of the Emberkeep ruins. Dormant until the
+// hero comes close; phases at 66% / 33% summon minions and enrage.
+const boss = {
+  x: BOSS_HOME.x, z: BOSS_HOME.z, homeX: BOSS_HOME.x, homeZ: BOSS_HOME.z,
+  hp: 34, maxHp: 34, elite: false, kind: 'boss', heading: 0,
+  alive: true, aggro: false, alertT: 0, hurtT: 0, attackCd: 0,
+  shootCd: 3, shockCd: 6, chargeT: 0, chargeCd: 5, vx: 0, vz: 0,
+  summoned66: false, summoned33: false, respawnT: 0, t: 0,
+};
+const combatants = () => (boss.alive && !state.bossDefeated ? [...sprites, boss] : sprites);
 const gulls = Array.from({ length: 14 }, (_, i) => ({
   cx: [-14, 168, 84][i % 3], cz: [180, 128, 28][i % 3],
   r: rng.range(16, 42), h: rng.range(16, 30), a: rng.range(0, 6.28), speed: rng.range(0.14, 0.3),
@@ -142,6 +176,10 @@ window.addEventListener('keydown', (e) => {
   if (state.mode === 'play') {
     if (e.code === 'KeyE') interact();
     if (e.code === 'KeyF') attack();
+    if (e.code === 'KeyR') emberNova();
+    if (e.code === 'KeyT') whirlArc();
+    if (e.code === 'KeyC') useTransferCrystal();
+    if (e.code === 'KeyQ') useTonic();
     if (e.code === 'KeyM') openMap();
     if (e.code === 'Escape') openPause();
     if (e.code === 'Space') jump();
@@ -301,6 +339,8 @@ bindTouchButton('btnInteract', () => {
   else if (state.mode === 'play') interact();
 });
 bindTouchButton('btnAttack', () => { if (state.mode === 'play') attack(); });
+bindTouchButton('btnSkill', () => { if (state.mode === 'play') emberNova(); });
+bindTouchButton('btnTonic', () => { if (state.mode === 'play') useTonic(); });
 bindTouchButton('btnJump',
   () => { keys.add('Space'); if (state.mode === 'play') jump(); },
   () => keys.delete('Space'));
@@ -344,6 +384,25 @@ function refreshHud() {
   $('shards').textContent = `◆ ${got}/${state.shards.length}`;
   $('lanterns').textContent = `✦ ${state.lanterns.filter((l) => l.lit).length}/7`;
   $('clock').textContent = `${sky.isNight ? '☾' : '☀'} ${sky.clockLabel()}${sky.weather > 0.4 ? ' 🌧' : ''}`;
+  $('levelBadge').textContent = `Lv.${state.level} · 🌿${state.inv.herbs} 🍵${state.inv.tonics}`;
+  {
+    const cur = LEVEL_XP[state.level - 1] || 0;
+    const next = LEVEL_XP[state.level];
+    $('xpFill').style.width = next ? `${Math.min(100, (state.xp - cur) / (next - cur) * 100)}%` : '100%';
+    const nextErrand = ERRANDS.findIndex((e, i) => !state.errandsDone.includes(i));
+    $('errandLine').textContent = nextErrand >= 0
+      ? `📜 ${ERRANDS[nextErrand][1]} ${Math.min(ERRANDS[nextErrand][2](), ERRANDS[nextErrand][3])}/${ERRANDS[nextErrand][3]} · errands ${state.errandsDone.length}/${ERRANDS.length}`
+      : `📜 All ${ERRANDS.length} errands complete!`;
+    const skillBtn = $('btnSkill');
+    if (skillBtn) skillBtn.textContent = state.level < 2 ? '技能🔒'
+      : state.novaCd > 0 ? `技能${Math.ceil(state.novaCd)}` : '技能';
+    const tonicBtn = $('btnTonic');
+    if (tonicBtn) tonicBtn.textContent = `药水${state.inv.tonics + state.inv.feasts || ''}`;
+    state.eventMarker = islandEvent.kind ? { x: islandEvent.x, z: islandEvent.z } : null;
+    const bossOn = boss.alive && boss.aggro && !state.bossDefeated;
+    $('bossBar').classList.toggle('hidden', !bossOn);
+    if (bossOn) $('bossFill').style.width = `${Math.max(0, boss.hp / boss.maxHp * 100)}%`;
+  }
   // No banner once the quest chain is done: free exploration.
   $('objectiveBanner').style.display =
     state.questIndex >= QUESTS.length - 1 ? 'none' : '';
@@ -423,10 +482,199 @@ function checkDiscovery() {
   }
 }
 
+
+// ---- v5: growth, errands, nova, tonics ----
+// XP comes from everything the island asks of you. Levels unlock real
+// power: Lv.2 Ember Nova, Lv.3 +1 heart, Lv.4 stronger staff,
+// Lv.5 faster feet, Lv.6 a bigger Nova.
+const LEVEL_XP = [0, 40, 100, 180, 300, 450];
+function levelForXp(xp) {
+  let lv = 1;
+  for (let i = 0; i < LEVEL_XP.length; i++) if (xp >= LEVEL_XP[i]) lv = i + 1;
+  return lv;
+}
+function gainXp(n, why = '') {
+  const before = state.level;
+  state.xp += n;
+  state.level = levelForXp(state.xp);
+  if (state.level > before) {
+    const unlocks = { 2: 'Ember Nova unlocked — R / 技能', 3: '+1 max heart',
+      4: 'Staff strikes harder', 5: 'Faster feet', 6: 'Grand Nova — wider and stronger' };
+    if (state.level >= 3) state.player.maxHearts = Math.max(state.player.maxHearts, 6);
+    state.player.hearts = Math.min(state.player.maxHearts, state.player.hearts + 1);
+    toast(`✦ Level ${state.level}!`, unlocks[state.level] || why);
+    audio.levelUp();
+    particles.burst(state.player.x, state.player.y + 2.4, state.player.z, [1, 0.85, 0.4], 46, 4.5);
+  }
+  refreshHud();
+}
+// Twelve island errands: side goals that turn wandering into a plan.
+// Every one is tracked from real state and pays XP on completion.
+const ERRANDS = [
+  ['🌿', 'Herb gatherer', () => state.gathered, 8, 25],
+  ['🍵', 'Tonic brewer', () => state.crafted, 3, 30],
+  ['🎣', 'Patient angler', () => state.fishCaught, 3, 30],
+  ['⚔', 'Sprite scatterer', () => state.kills, 15, 35],
+  ['♛', 'Elite hunter', () => state.eliteKills, 3, 45],
+  ['◎', 'Wind rider', () => state.rings.filter((r) => r.cleared).length, 4, 35],
+  ['🦋', 'Moth friend', () => state.moths.filter((m) => m.taken).length, 5, 30],
+  ['◆', 'Shard hunter', () => state.shards.filter((x) => x.taken).length, 12, 40],
+  ['⌂', 'Island explorer', () => state.discovered.size, 8, 35],
+  ['✦', 'Lantern keeper', () => state.lanterns.filter((l) => l.lit).length, 4, 50],
+  ['🐴', 'Pony rider', () => (state.rodePony ? 1 : 0), 1, 15],
+  ['👑', 'Warden breaker', () => (state.bossDefeated ? 1 : 0), 1, 90],
+];
+function checkErrands() {
+  ERRANDS.forEach(([icon, name, get, goal, xp], i) => {
+    if (state.errandsDone.includes(i)) return;
+    if (get() >= goal) {
+      state.errandsDone.push(i);
+      toast(`📜 Errand complete: ${name}`, `+${xp} XP · ${state.errandsDone.length}/${ERRANDS.length} errands`);
+      audio.quest();
+      gainXp(xp, name);
+      saveGame(true);
+    }
+  });
+}
+function emberNova() {
+  const p = state.player;
+  if (p.onBoat || pony.riding) { toast('Ember Nova', 'Dismount first'); return; }
+  if (state.level < 2) { toast('🔒 Ember Nova', 'Reach Lv.2 — gather, fight, explore'); return; }
+  if (state.novaCd > 0) return;
+  state.novaCd = 6;
+  const radius = state.level >= 6 ? 11 : 8.5;
+  const dmg = state.level >= 6 ? 3 : 2;
+  audio.nova();
+  hitstop = Math.max(hitstop, 0.05);
+  for (let i = 0; i < 44; i++) {
+    const a = (i / 44) * Math.PI * 2;
+    particles.spawn(p.x + Math.sin(a) * 1.2, p.y + 1.2, p.z + Math.cos(a) * 1.2,
+      { color: [1, 0.62, 0.25], vx: Math.sin(a) * 13, vz: Math.cos(a) * 13,
+        vy: 1.6, spread: 0.4, ttl: 0.55, size: 1.05, gravity: 0, drag: 2.2 });
+  }
+  particles.burst(p.x, p.y + 2, p.z, [1, 0.85, 0.4], 30, 5);
+  for (const s of combatants()) {
+    if (!s.alive) continue;
+    const d = dist2d(p.x, p.z, s.x, s.z);
+    if (d < radius) damageSprite(s, dmg, Math.atan2(s.x - p.x, s.z - p.z), s.kind === 'boss' ? 0.4 : 4.2);
+  }
+  refreshHud();
+}
+// Second sword skill: a whirling arc that hits everything around you.
+function whirlArc() {
+  const p = state.player;
+  if (p.onBoat || pony.riding) return;
+  if (state.level < 3) { toast('🔒 Whirling Arc', 'Reach Lv.3 to learn this sword skill'); return; }
+  if (state.whirlCd > 0) return;
+  state.whirlCd = 4;
+  p.attackDur = 0.42; p.attackT = 0.42; p.comboStep = 1; p.comboT = 0;
+  audio.swing(1); audio.dash();
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * Math.PI * 2;
+    particles.spawn(p.x + Math.sin(a) * 2.6, p.y + 1.7, p.z + Math.cos(a) * 2.6,
+      { color: [0.55, 0.95, 0.95], vx: Math.sin(a) * 5, vz: Math.cos(a) * 5,
+        vy: 0.6, spread: 0.3, ttl: 0.4, size: 0.9, gravity: 0, drag: 2.4 });
+  }
+  for (const s of combatants()) {
+    if (s.alive && dist2d(p.x, p.z, s.x, s.z) < 5.2) {
+      damageSprite(s, 1.5 + state.staffPlus * 0.25, Math.atan2(s.x - p.x, s.z - p.z), 3);
+    }
+  }
+}
+// Transfer crystal: spend a star crystal to blink back to the village.
+function useTransferCrystal() {
+  const p = state.player;
+  if (p.onBoat || pony.riding) { toast('◆ Transfer crystal', 'Dismount first'); return; }
+  if (state.inv.crystals < 1) { toast('◆ Transfer crystal', 'Needs 1 star crystal — harvest a cluster'); return; }
+  state.inv.crystals--;
+  particles.burst(p.x, p.y + 2, p.z, [0.5, 0.95, 0.95], 40, 4);
+  p.x = 0; p.z = 108; p.vx = 0; p.vz = 0; p.y = heightAt(0, 108); camFocus = null;
+  if (state.companion) { companion.x = 3; companion.z = 110; }
+  toast('◆ Transfer!', 'Lantern Village safe zone');
+  audio.ring(); refreshHud(); saveGame(true);
+}
+function useTonic() {
+  const p = state.player;
+  if (state.inv.tonics > 0 && p.hearts < p.maxHearts) {
+    state.inv.tonics--;
+    p.hearts = Math.min(p.maxHearts, p.hearts + 2);
+    toast('🍵 Ember tonic', '♥♥ warmth restored');
+    audio.craft();
+    particles.burst(p.x, p.y + 2, p.z, [0.65, 1, 0.6], 24, 2.6);
+  } else if (state.inv.feasts > 0) {
+    state.inv.feasts--;
+    p.hearts = p.maxHearts;
+    state.feastT = 45; // well-fed: faster for a while
+    toast('🍲 Star feast', 'Full hearts · swift feet for 45 s');
+    audio.craft();
+    particles.burst(p.x, p.y + 2, p.z, [1, 0.85, 0.4], 30, 3);
+  } else {
+    toast('No tonic', 'Gather 🌿 emberbloom, cook at a cookpot');
+  }
+  refreshHud();
+}
+// Shared damage path for combo, Nova and everything else.
+function damageSprite(s, dmg, dirA, knock) {
+  const p = state.player;
+  s.aggro = true; s.alertT = 0;
+  s.hp -= dmg;
+  s.hurtT = 0.28;
+  const k = knock * (s.elite ? 0.4 : s.kind === 'boss' ? 0.06 : 1);
+  s.x += Math.sin(dirA) * k; s.z += Math.cos(dirA) * k;
+  const sy = heightAt(s.x, s.z) + (s.kind === 'boss' ? 3.4 : 1.5);
+  particles.burst(s.x, sy, s.z, [1, 0.75, 0.3], 18, 3.6);
+  floaters.push({ x: s.x, y: sy + 1.1, z: s.z, t: 0,
+    text: String(dmg).replace(/\.0$/, '') + (dmg >= 2 ? '!' : ''), big: dmg >= 2 });
+  if (s.hp > 0) return false;
+  s.alive = false; s.respawnT = 45; state.kills++;
+  // Drops: sprites sometimes leave herbs or a star crystal behind.
+  if (s.kind !== 'boss' && Math.random() < (s.elite ? 0.9 : 0.34)) {
+    state.drops.push({ x: s.x, z: s.z, kind: Math.random() < 0.45 ? 'crystal' : 'herb', t: 0 });
+  }
+  particles.burst(s.x, sy, s.z, [1, 0.75, 0.3], 42, 4.6);
+  if (s.kind === 'boss') {
+    state.bossDefeated = true;
+    state.player.maxHearts = Math.max(state.player.maxHearts, 7);
+    p.hearts = p.maxHearts;
+    particles.burst(s.x, sy + 1, s.z, [1, 0.85, 0.3], 90, 7);
+    particles.burst(s.x, sy + 1, s.z, [0.72, 0.5, 0.95], 60, 5.5);
+    audio.eliteDown(); audio.bossRoar();
+    toast('👑 The Ashen Warden falls!', '+1 max heart · the ruins breathe again');
+    gainXp(90, 'Boss defeated');
+    saveGame(true);
+  } else if (s.elite) {
+    state.eliteKills++;
+    particles.burst(s.x, sy + 1, s.z, [0.72, 0.5, 0.95], 46, 5.4);
+    audio.eliteDown();
+    p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+    toast('♛ Elite sprite scattered!', `${state.eliteKills}/5 elites · ♥ warmth restored`);
+    gainXp(18, 'Elite scattered');
+    saveGame(true);
+  } else {
+    gainXp(s.kind === 'spitter' || s.kind === 'dasher' ? 7 : 5);
+    if (state.kills % 6 === 0 && p.hearts < p.maxHearts) {
+      p.hearts++; toast('♥ Warmth restored', 'The lantern light mends you');
+    }
+    if (s.event) onEventSpriteDown();
+  }
+  checkErrands();
+  refreshHud();
+  return true;
+}
+
 // ---- Dialogue & interaction ----
+const NPC_TIPS = {
+  maren: 'Island errands are in your pause menu (Ⅱ / Esc). Finish them and your staff-light grows — at Lv.2 you can unleash an Ember Nova.',
+  pip: 'Fish bite at the pier, Mirror Lake and the shrine shallows. Cast with E, strike when you see the ! — then cook the catch.',
+  bram: 'Cinder the pony waits by the harbor road. Ride her and the island shrinks. Lit lanterns also carry you home — fast travel from the pause menu.',
+  wren: 'Emberbloom glows orange in the grass. Gather it, brew tonics at a cookpot, and mind the teal spitters — they keep their distance.',
+  sella: 'Magenta dashers flash before they lunge. Sidestep, then punish them. And cook: two herbs make a tonic, fish and herb make a feast.',
+  odo: 'Something old nests in the Emberkeep ruins — the Ashen Warden. Do not face it hungry or unlevelled, keeper to keeper.',
+};
 function startDialogue(npc) {
   state.mode = 'dialogue';
-  state.dialogue = { npc, line: 0 };
+  const lines = NPC_TIPS[npc.id] ? [...npc.lines, NPC_TIPS[npc.id]] : npc.lines;
+  state.dialogue = { npc: { ...npc, lines }, line: 0 };
   $('dialogue').classList.remove('hidden');
   $('dialogueName').textContent = npc.name;
   $('dialogueText').textContent = npc.lines[0];
@@ -439,6 +687,12 @@ function advanceDialogue() {
   if (d.line >= d.npc.lines.length) {
     $('dialogue').classList.add('hidden');
     state.mode = 'play';
+    if (d.npc.id === 'wren' && !state.companion) {
+      state.companion = true;
+      companion.x = d.npc.x; companion.z = d.npc.z;
+      toast('🦋 Wren joins your party!', 'She follows and zaps sprites with moth-light');
+      audio.quest(); gainXp(15, 'Party formed'); saveGame(true);
+    }
     if (d.npc.id === 'maren' && !state.metMaren) {
       state.metMaren = true;
       if (state.questIndex === 0) { state.questIndex = 1; refreshQuest(); audio.quest(); toast('Quest updated', 'Follow the gold trail — relight the Village Lantern'); }
@@ -453,21 +707,114 @@ $('dialogue').addEventListener('click', advanceDialogue);
 
 function nearestInteractable() {
   const p = state.player;
+  if (fishing) {
+    return { kind: 'fish', label: fishing.phase === 'bite' ? '🎣 ! Strike! (E / 交互)' : '🎣 Waiting for a bite… (E to reel in)' };
+  }
   if (p.onBoat) return { kind: 'boat', label: 'E / 交互 — Step ashore' };
+  if (pony.riding) return { kind: 'pony', label: 'E / 交互 — Dismount Cinder' };
+  const cands = [];
   for (const l of state.lanterns) {
-    if (!l.lit && dist2d(p.x, p.z, l.x, l.z) < 5.2) return { kind: 'lantern', lantern: l, label: `E / 交互 — Relight the ${l.name}` };
+    if (!l.lit) cands.push({ kind: 'lantern', lantern: l, x: l.x, z: l.z, r: 5.2, label: `E / 交互 — Relight the ${l.name}` });
   }
-  for (const n of npcs) {
-    if (dist2d(p.x, p.z, n.x, n.z) < 4.6) return { kind: 'npc', npc: n, label: `E / 交互 — Talk to ${n.name}` };
+  for (const n of npcs) cands.push({ kind: 'npc', npc: n, x: n.x, z: n.z, r: 4.6, label: `E / 交互 — Talk to ${n.name}` });
+  cands.push({ kind: 'pony', x: pony.x, z: pony.z, r: 4.6, label: 'E / 交互 — Ride Cinder 🐴' });
+  for (const c of COOKPOTS) cands.push({ kind: 'cookpot', pot: c, x: c.x, z: c.z, r: 4.2,
+    label: state.inv.fish > 0 && state.inv.herbs > 0 ? 'E / 交互 — Cook a star feast 🍲'
+      : state.inv.herbs >= 2 ? 'E / 交互 — Brew an ember tonic 🍵'
+      : 'Cookpot — needs 🌿🌿 (tonic) or 🐟+🌿 (feast)' });
+  for (const h of state.herbs) if (!h.taken) cands.push({ kind: 'herb', node: h, x: h.x, z: h.z, r: 3.4, label: 'E / 交互 — Gather emberbloom 🌿' });
+  for (const c of state.crystals) if (!c.taken) cands.push({ kind: 'crystal', node: c, x: c.x, z: c.z, r: 3.4, label: 'E / 交互 — Harvest star crystal ◆' });
+  for (const f of FISH_SPOTS) cands.push({ kind: 'fishspot', spot: f, x: f.x, z: f.z, r: 5, label: `E / 交互 — Fish at ${f.name} 🎣` });
+  cands.push({ kind: 'board', x: 5, z: 99, r: 4.4, label: 'E / 交互 — Quest board 📜 (12 errands)' });
+  cands.push({ kind: 'anvil', x: -11, z: 98, r: 4.4,
+    label: state.staffPlus >= 5 ? `Lantern staff +${state.staffPlus} (max)`
+      : `E / 交互 — Enhance staff +${state.staffPlus}→+${state.staffPlus + 1} (◆ ${state.staffPlus + 1} crystals)` });
+  cands.push({ kind: 'boat', x: boat.x, z: boat.z, r: 7, label: 'E / 交互 — Sail the boat' });
+  let best = null, bestD = 1e9;
+  for (const c of cands) {
+    const d = dist2d(p.x, p.z, c.x, c.z);
+    if (d < c.r && d < bestD) { best = c; bestD = d; }
   }
-  if (dist2d(p.x, p.z, boat.x, boat.z) < 7) return { kind: 'boat', label: 'E / 交互 — Sail the boat' };
-  return null;
+  return best;
 }
 function interact() {
+  if (state.mode === 'dialogue') { advanceDialogue(); return; }
+  if (state.mode !== 'play') return;
   const it = nearestInteractable();
   if (!it) return;
   const p = state.player;
-  if (it.kind === 'npc') startDialogue(it.npc);
+  if (it.kind === 'fish') {
+    if (fishing.phase === 'bite') {
+      fishing = null;
+      state.inv.fish++; state.fishCaught++;
+      toast('🎣 Caught a lantern-fish!', `Fish ${state.inv.fish} · cook it with 🌿 for a feast`);
+      audio.pickup(); gainXp(6, 'Shard found'); checkErrands(); gainXp(8, 'Fish caught'); checkErrands();
+      particles.burst(p.x, p.y + 1.6, p.z, [0.6, 0.9, 1], 22, 3);
+    } else {
+      fishing = null;
+      toast('🎣 Reeled in', 'The fish keeps its secrets');
+    }
+    refreshHud();
+  }
+  else if (it.kind === 'fishspot') {
+    fishing = { spot: it.spot, phase: 'wait', t: 1.6 + Math.random() * 2.6 };
+    p.heading = Math.atan2(it.spot.x - p.x, it.spot.z - p.z);
+    toast('🎣 Cast!', 'Wait for the ! then strike with E / 交互');
+    audio.splash();
+  }
+  else if (it.kind === 'pony') {
+    pony.riding = !pony.riding;
+    if (pony.riding) {
+      state.rodePony = true;
+      toast('🐴 Riding Cinder', 'Stick / WASD gallop · E / 交互 dismount');
+      audio.neigh(); checkErrands();
+    } else {
+      pony.x = p.x + Math.cos(p.heading) * 2.2; pony.z = p.z - Math.sin(p.heading) * 2.2;
+      pony.heading = p.heading; pony.speed = 0;
+    }
+    refreshHud();
+  }
+  else if (it.kind === 'herb' || it.kind === 'crystal') {
+    it.node.taken = true; it.node.respawnT = 90;
+    const ny = heightAt(it.node.x, it.node.z);
+    if (it.kind === 'herb') {
+      state.inv.herbs++; state.gathered++;
+      toast(`🌿 Emberbloom gathered (${state.inv.herbs})`, 'Two herbs + a cookpot = an ember tonic');
+      particles.burst(it.node.x, ny + 1.3, it.node.z, [1, 0.72, 0.3], 20, 2.6);
+    } else {
+      state.inv.crystals++; state.gathered++;
+      toast(`◆ Star crystal harvested (${state.inv.crystals})`, 'It hums with lantern-light');
+      particles.burst(it.node.x, ny + 1.4, it.node.z, [0.5, 0.95, 0.95], 24, 3);
+    }
+    audio.gather(); gainXp(4, 'Gathered'); checkErrands(); refreshHud();
+  }
+  else if (it.kind === 'cookpot') {
+    if (state.inv.fish > 0 && state.inv.herbs > 0) {
+      state.inv.fish--; state.inv.herbs--; state.inv.feasts++; state.crafted++;
+      toast('🍲 Star feast cooked!', 'Press Q / 药水 to eat: full hearts + swift feet');
+    } else if (state.inv.herbs >= 2) {
+      state.inv.herbs -= 2; state.inv.tonics++; state.crafted++;
+      toast('🍵 Ember tonic brewed!', 'Press Q / 药水 to drink: ♥♥');
+    } else {
+      toast('Cookpot', 'Needs 🌿🌿 for a tonic, or 🐟+🌿 for a feast');
+      return;
+    }
+    audio.craft(); gainXp(10, 'Cooked'); checkErrands(); refreshHud(); saveGame(true);
+  }
+  else if (it.kind === 'board') { openPause(); }
+  else if (it.kind === 'anvil') {
+    const cost = state.staffPlus + 1;
+    if (state.staffPlus >= 5) toast('⚒ Lantern staff +5', 'Fully enhanced');
+    else if (state.inv.crystals >= cost) {
+      state.inv.crystals -= cost; state.staffPlus++;
+      toast(`⚒ Staff enhanced to +${state.staffPlus}!`, 'Every swing bites deeper');
+      audio.craft(); gainXp(12, 'Staff enhanced');
+      particles.burst(p.x, p.y + 2.2, p.z, [0.5, 0.95, 0.95], 34, 3.4);
+      saveGame(true);
+    } else toast('⚒ Enhance staff', `Needs ◆ ${cost} star crystals (you have ${state.inv.crystals}) — harvest crystal clusters`);
+    refreshHud();
+  }
+  else if (it.kind === 'npc') startDialogue(it.npc);
   else if (it.kind === 'boat') {
     p.onBoat = !p.onBoat;
     if (p.onBoat) {
@@ -494,6 +841,7 @@ function interact() {
     const lit = state.lanterns.filter((l) => l.lit).length;
     toast(`✦ ${it.lantern.name} relit`, `${lit} of 7 lanterns burn again`);
     p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+    gainXp(30, 'Lantern relit'); checkErrands();
     advanceQuestForLantern(it.lantern.id);
     refreshHud();
     saveGame(true);
@@ -549,7 +897,7 @@ let prevWeather = 0;
 const floaters = []; // damage numbers, projected in render()
 function attack() {
   const p = state.player;
-  if (p.onBoat || p.attackT > 0.13) return; // recovery tail can chain
+  if (p.onBoat || pony.riding || p.attackT > 0.13) return; // recovery tail can chain
   const floor = Math.max(heightAt(p.x, p.z), WATER_Y - 0.55);
   const airborne = p.y > floor + 0.35;
   p.comboStep = airborne ? 2 : (p.comboT > 0 ? (p.comboStep + 1) % 3 : 0);
@@ -562,38 +910,19 @@ function attack() {
   if (airborne) p.vy = Math.min(p.vy, -7.5); // dive chop
   else { p.vx += fx * step.lunge; p.vz += fz * step.lunge; }
   let hitAny = false;
-  for (const s of sprites) {
+  const dmgBonus = (state.level >= 4 ? 0.5 : 0) + state.staffPlus * 0.25;
+  for (const s of combatants()) {
     if (!s.alive) continue;
     const d = dist2d(p.x, p.z, s.x, s.z);
     const dot = ((s.x - p.x) * fx + (s.z - p.z) * fz) / (d || 1);
-    if (d < step.range && dot > step.arc && Math.abs(p.y - heightAt(s.x, s.z)) < 4.5) {
+    const range = step.range + (s.kind === 'boss' ? 2.2 : 0);
+    if (d < range && dot > step.arc && Math.abs(p.y - heightAt(s.x, s.z)) < 5.5) {
       hitAny = true;
-      s.aggro = true; s.alertT = 0;
-      s.hp -= step.dmg;
-      s.hurtT = 0.28;
-      const knock = step.knock * (s.elite ? 0.4 : 1); // elites barely budge
-      s.x += fx * knock; s.z += fz * knock;
-      const sy = heightAt(s.x, s.z) + 1.5;
+      const sy = heightAt(s.x, s.z) + (s.kind === 'boss' ? 3.4 : 1.5);
       particles.burst(s.x, sy, s.z, step.color, p.comboStep === 2 ? 30 : 16, p.comboStep === 2 ? 5 : 3.2);
       particles.burst(s.x, sy, s.z, [1, 1, 1], 6, 2.2);
-      floaters.push({ x: s.x, y: sy + 1.1, z: s.z, t: 0,
-        text: p.comboStep === 2 ? '1.5!' : '1', big: p.comboStep === 2 });
       audio.hit(p.comboStep);
-      if (s.hp <= 0) {
-        s.alive = false; s.respawnT = 45; state.kills++;
-        particles.burst(s.x, sy, s.z, [1, 0.75, 0.3], 42, 4.6);
-        if (s.elite) {
-          state.eliteKills++;
-          particles.burst(s.x, sy + 1, s.z, [0.72, 0.5, 0.95], 46, 5.4);
-          particles.burst(s.x, sy + 1, s.z, [1, 0.85, 0.3], 30, 4);
-          audio.eliteDown();
-          p.hearts = Math.min(p.maxHearts, p.hearts + 1);
-          toast('♛ Elite sprite scattered!', `${state.eliteKills}/5 elites · ♥ warmth restored`);
-          saveGame(true);
-        } else if (state.kills % 6 === 0 && p.hearts < p.maxHearts) {
-          p.hearts++; toast('♥ Warmth restored', 'The lantern light mends you');
-        }
-      }
+      damageSprite(s, step.dmg + dmgBonus, p.heading, step.knock);
     }
   }
   if (hitAny && p.comboStep === 2) hitstop = 0.07;
@@ -601,8 +930,8 @@ function attack() {
 }
 function jump() {
   const p = state.player;
-  const ground = Math.max(heightAt(p.x, p.z), WATER_Y - 0.4);
-  if (!p.onBoat && Math.abs(p.y - ground) < 0.25) {
+  const ground = Math.max(heightAt(p.x, p.z), WATER_Y - 0.4) + (pony.riding ? 1.62 : 0); // p.y includes saddle offset here
+  if (!p.onBoat && Math.abs(p.y - ground) < 0.3) {
     p.vy = 8.6;
     particles.burst(p.x, p.y + 0.3, p.z, [0.85, 0.8, 0.65], 8, 1.6);
   }
@@ -620,7 +949,7 @@ function hurtPlayer(fromX, fromZ, dmg = 0.5) {
   refreshHud();
   if (p.hearts <= 0) {
     toast('The light flickers…', 'You wake in Lantern Village');
-    p.x = 0; p.z = 108; p.vx = 0; p.vz = 0; p.hearts = p.maxHearts; p.onBoat = false; camFocus = null;
+    p.x = 0; p.z = 108; p.vx = 0; p.vz = 0; p.hearts = p.maxHearts; p.onBoat = false; pony.riding = false; fishing = null; camFocus = null;
     sky.time = 0.36;
   }
 }
@@ -638,10 +967,13 @@ function collide(x, z, radius) {
 
 function updatePlayer(dt) {
   const p = state.player;
+  if (pony.riding) p.y -= 1.62; // undo saddle offset; re-added below
   p.attackT = Math.max(0, p.attackT - dt);
   p.comboT = Math.max(0, p.comboT - dt);
   if (p.comboT <= 0 && p.attackT <= 0) p.comboStep = 0;
   p.hurtT = Math.max(0, p.hurtT - dt);
+  state.novaCd = Math.max(0, state.novaCd - dt);
+  state.feastT = Math.max(0, (state.feastT || 0) - dt);
   if (p.attackT > 0) {
     // Glowing tip trail along the swing arc, coloured per combo step.
     const prog = 1 - p.attackT / p.attackDur;
@@ -692,7 +1024,11 @@ function updatePlayer(dt) {
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || stickMag > 0.92;
   const groundH = heightAt(p.x, p.z);
   const inWater = groundH < WATER_Y - 0.55;
-  const maxSpeed = (sprint ? 13.5 : 8.2) * (inWater ? 0.45 : 1) * (slopeAt(p.x, p.z) > 0.85 ? 0.55 : 1);
+  const mountMul = pony.riding ? 2.35 : 1;
+  const feastMul = state.feastT > 0 ? 1.22 : 1;
+  const levelMul = state.level >= 5 ? 1.12 : 1;
+  const maxSpeed = (sprint ? 13.5 : 8.2) * mountMul * feastMul * levelMul
+    * (inWater ? (pony.riding ? 0.3 : 0.45) : 1) * (slopeAt(p.x, p.z) > 0.85 ? 0.55 : 1);
   // Camera-relative movement: input is read in screen space, never in
   // the hero's facing space. From cameraPose()/mat4LookAt(), the
   // camera looks along (sin yaw, cos yaw) and screen-right is
@@ -719,7 +1055,7 @@ function updatePlayer(dt) {
   const wantVx = moving ? wx * maxSpeed : 0;
   const wantVz = moving ? wz * maxSpeed : 0;
   const grounded = p.y <= Math.max(groundH, WATER_Y - 0.55) + 0.15;
-  const lambda = grounded ? 9 : 2.2;
+  const lambda = pony.riding ? 3.4 : grounded ? 9 : 2.2;
   p.vx = damp(p.vx, wantVx, lambda, dt);
   p.vz = damp(p.vz, wantVz, lambda, dt);
   if (Math.abs(p.vx) < 0.02 && !moving) p.vx = 0;
@@ -761,6 +1097,17 @@ function updatePlayer(dt) {
   if (p.speed > 2 && p.y <= floor + 0.1 && Math.random() < dt * (sprint ? 9 : 5)) {
     particles.spawn(p.x, p.y + 0.25, p.z, { color: [0.88, 0.82, 0.66], vy: 0.8, spread: 0.5, ttl: 0.55, size: 0.6 });
   }
+  if (pony.riding) {
+    pony.x = p.x; pony.z = p.z; pony.speed = p.speed;
+    pony.heading = angleDamp(pony.heading, p.heading, 7, dt);
+    pony.phase += dt * (3 + p.speed * 0.85) * Math.min(1, p.speed / 4);
+    p.y += 1.62; // seated on the saddle (render + prompts use p.y)
+    if (p.speed > 9 && Math.random() < dt * 12) {
+      particles.spawn(p.x - Math.sin(p.heading) * 1.6, heightAt(p.x, p.z) + 0.4,
+        p.z - Math.cos(p.heading) * 1.6,
+        { color: [1, 0.72, 0.35], vy: 1.1, spread: 0.5, ttl: 0.6, size: 0.65, gravity: 0.4 });
+    }
+  }
   // Star shard pickup.
   for (const s of state.shards) {
     if (!s.taken && dist2d(p.x, p.z, s.x, s.z) < 2.4 && Math.abs(p.y - heightAt(s.x, s.z)) < 4) {
@@ -787,7 +1134,7 @@ function updatePlayer(dt) {
       const got = state.moths.filter((x) => x.taken).length;
       particles.burst(mx, my, mz, [1, 0.85, 0.4], 30, 3);
       particles.burst(mx, my, mz, [0.98, 0.72, 0.82], 16, 2.2);
-      audio.moth(got - 1);
+      audio.moth(got - 1); gainXp(6, 'Moth caught'); checkErrands();
       if (got % 3 === 0 && p.hearts < p.maxHearts) p.hearts = Math.min(p.maxHearts, p.hearts + 0.5);
       toast(`🦋 Golden moth ${got}/${state.moths.length}`,
         got === 1 ? 'Lantern-moths love the light — nine hide at beloved places'
@@ -836,7 +1183,7 @@ function updatePlayer(dt) {
         toast(`◎ ${r.name}!`, got === state.rings.length
           ? 'Every wind ring flown — Wind Rider!'
           : `${got}/${state.rings.length} wind rings · hold Space to glide to the next`);
-        saveGame(true);
+        gainXp(12, 'Wind ring flown'); checkErrands(); saveGame(true);
       } else {
         floaters.push({ x: r.x, y: cy + 2.4, z: r.z, t: 0, text: '◎ lift!', big: false });
       }
@@ -857,9 +1204,13 @@ function updateNpcs(dt) {
     const dHome = dist2d(n.x, n.z, n.tx, n.tz);
     if (n.wanderT <= 0) {
       n.wanderT = rng.range(3, 8);
-      n.tx = n.x + rng.range(-7, 7); n.tz = n.z + rng.range(-7, 7);
+      // Day/night schedule: by day they work near home; at night the
+      // village folk gather by the lit lantern, others stay close in.
       const home = landmark(n.home);
-      if (dist2d(n.tx, n.tz, home.x, home.z) > 26) { n.tx = home.x; n.tz = home.z; }
+      const anchor = sky.isNight && (n.home === 'village' || n.home === 'farm' || n.home === 'harbor')
+        ? { x: 2, z: 90 } : home;
+      n.tx = anchor.x + rng.range(-8, 8); n.tz = anchor.z + rng.range(-8, 8);
+      if (dist2d(n.tx, n.tz, anchor.x, anchor.z) > 26) { n.tx = anchor.x; n.tz = anchor.z; }
     }
     const p = state.player;
     if (dist2d(n.x, n.z, p.x, p.z) < 5) {
@@ -877,25 +1228,25 @@ function updateNpcs(dt) {
 
 function updateSprites(dt) {
   const p = state.player;
+  const safe = inSafeZone(p.x, p.z);
   for (const s of sprites) {
     if (!s.alive) {
       s.respawnT -= dt;
-      if (s.respawnT <= 0 && dist2d(p.x, p.z, s.homeX, s.homeZ) > 46) {
+      if (!s.event && s.respawnT <= 0 && dist2d(p.x, p.z, s.homeX, s.homeZ) > 46) {
         s.alive = true; s.hp = s.maxHp; s.x = s.homeX; s.z = s.homeZ; s.aggro = false; s.alertT = 0;
       }
       continue;
     }
     s.hurtT = Math.max(0, s.hurtT - dt);
     s.attackCd = Math.max(0, s.attackCd - dt);
+    s.shootCd = Math.max(0, (s.shootCd || 0) - dt);
+    s.dashCd = Math.max(0, (s.dashCd || 0) - dt);
     const d = dist2d(s.x, s.z, p.x, p.z);
     const nightBoost = sky.isNight ? 1.35 : 1;
-    // Spotted! A fresh sprite that notices the hero pops a bouncing
-    // '!' and freezes for a second before charging, giving the
-    // player a beat to react. Sprites already hurt/fighting skip
-    // the pause; losing the hero (34 m) resets it so the next
-    // encounter alerts again.
+    // Town safe zone: lantern-light breaks their nerve.
+    if (safe && !s.event) { s.aggro = false; s.alertT = 0; }
     if (d > 34) { s.aggro = false; s.alertT = 0; }
-    if (d < 26 && !p.onBoat && !s.aggro) {
+    if (d < 26 && !p.onBoat && !s.aggro && !(safe && !s.event)) {
       s.aggro = true;
       if (s.hp >= s.maxHp && s.hurtT <= 0) {
         s.alertT = 1.0;
@@ -906,15 +1257,46 @@ function updateSprites(dt) {
     if (s.alertT > 0) {
       s.alertT = Math.max(0, s.alertT - dt);
       s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 7, dt);
-      continue; // frozen, staring: the player's reaction window
+      continue;
     }
-    if (d < 26 && !p.onBoat) {
+    // Dasher lunge in progress.
+    if (s.dashT > 0) {
+      s.dashT -= dt;
+      s.x += s.vx * dt; s.z += s.vz * dt;
+      particles.spawn(s.x, heightAt(s.x, s.z) + 1.1, s.z,
+        { color: [0.95, 0.45, 0.85], vy: 0.4, spread: 0.4, ttl: 0.4, size: 0.8, gravity: 0 });
+      if (d < 2.2 && s.attackCd <= 0) { s.attackCd = 1.3; hurtPlayer(s.x, s.z, 0.5); }
+      continue;
+    }
+    if (d < 26 && !p.onBoat && s.aggro) {
       s.heading = angleDamp(s.heading, Math.atan2(p.x - s.x, p.z - s.z), 4.2, dt);
-      const speed = (s.elite ? 5.3 : 4.6) * nightBoost;
-      if (d > (s.elite ? 3.0 : 2.1)) { s.x += Math.sin(s.heading) * speed * dt; s.z += Math.cos(s.heading) * speed * dt; }
-      else if (s.attackCd <= 0) {
-        s.attackCd = s.elite ? 1.35 : 1.15;
-        hurtPlayer(s.x, s.z, s.elite ? 1 : 0.5);
+      if (s.kind === 'spitter') {
+        // Keep 11-15 m and lob ember orbs.
+        const want = d < 11 ? -1 : d > 15 ? 1 : 0;
+        s.x += Math.sin(s.heading) * want * 3.4 * dt;
+        s.z += Math.cos(s.heading) * want * 3.4 * dt;
+        if (s.shootCd <= 0 && d < 24) {
+          s.shootCd = 2.4;
+          const sy = heightAt(s.x, s.z) + 1.4;
+          const tx = p.x + p.vx * 0.35, tz = p.z + p.vz * 0.35;
+          const dd = Math.max(1, dist2d(s.x, s.z, tx, tz));
+          projectiles.push({ x: s.x, y: sy, z: s.z,
+            vx: (tx - s.x) / dd * 15, vz: (tz - s.z) / dd * 15, vy: 3.2, hostile: true, t: 0 });
+          audio.spit();
+        }
+      } else if (s.kind === 'dasher' && d > 6.5 && d < 15 && s.dashCd <= 0) {
+        // Telegraph flash, then lunge.
+        s.dashCd = 2.6; s.dashT = 0.42;
+        s.vx = Math.sin(s.heading) * 21; s.vz = Math.cos(s.heading) * 21;
+        audio.dash();
+        particles.burst(s.x, heightAt(s.x, s.z) + 1.2, s.z, [0.95, 0.45, 0.85], 14, 2.4);
+      } else {
+        const speed = (s.elite ? 5.3 : s.kind === 'dasher' ? 5.0 : 4.6) * nightBoost;
+        if (d > (s.elite ? 3.0 : 2.1)) { s.x += Math.sin(s.heading) * speed * dt; s.z += Math.cos(s.heading) * speed * dt; }
+        else if (s.attackCd <= 0) {
+          s.attackCd = s.elite ? 1.35 : 1.15;
+          hurtPlayer(s.x, s.z, s.elite ? 1 : 0.5);
+        }
       }
     } else {
       s.t -= dt;
@@ -923,6 +1305,244 @@ function updateSprites(dt) {
       const nz = s.z + Math.cos(s.heading) * 1.7 * dt;
       if (dist2d(nx, nz, s.homeX, s.homeZ) < 17) { s.x = nx; s.z = nz; }
       else s.heading += Math.PI;
+    }
+  }
+  updateBoss(dt);
+  updateProjectiles(dt);
+  updateSystems(dt);
+}
+
+// Boss: the Ashen Warden guards the Emberkeep arena like a floor
+// guardian — dormant until approached, phases summon minions, shock-
+// wave rings must be jumped, and below a third it enrages.
+function updateBoss(dt) {
+  if (!boss.alive || state.bossDefeated) return;
+  const p = state.player;
+  boss.hurtT = Math.max(0, boss.hurtT - dt);
+  boss.attackCd = Math.max(0, boss.attackCd - dt);
+  boss.shootCd = Math.max(0, boss.shootCd - dt);
+  boss.shockCd = Math.max(0, boss.shockCd - dt);
+  boss.chargeCd = Math.max(0, boss.chargeCd - dt);
+  const d = dist2d(boss.x, boss.z, p.x, p.z);
+  if (!boss.aggro) {
+    if (d < 32 && !p.onBoat) {
+      boss.aggro = true; boss.alertT = 1.2;
+      toast('👑 The Ashen Warden wakes!', 'Floor guardian of Emberkeep — jump its shockwaves');
+      audio.bossRoar();
+    } else return;
+  }
+  if (d > 70) { boss.aggro = false; boss.hp = Math.min(boss.maxHp, boss.hp + dt * 2); return; }
+  if (boss.alertT > 0) {
+    boss.alertT = Math.max(0, boss.alertT - dt);
+    boss.heading = angleDamp(boss.heading, Math.atan2(p.x - boss.x, p.z - boss.z), 5, dt);
+    return;
+  }
+  const frac = boss.hp / boss.maxHp;
+  for (const [flag, at] of [['summoned66', 0.66], ['summoned33', 0.33]]) {
+    if (!boss[flag] && frac <= at) {
+      boss[flag] = true;
+      toast(at > 0.5 ? '👑 The Warden calls its brood!' : '👑 The Warden enrages!', '');
+      audio.bossRoar();
+      for (let i = 0; i < 2; i++) {
+        sprites.push({ x: boss.x + (i ? 7 : -7), z: boss.z + 5, homeX: boss.x, homeZ: boss.z,
+          hp: 3, maxHp: 3, elite: false, kind: i ? 'spitter' : 'dasher', heading: 0,
+          state: 'idle', t: 1, hurtT: 0, attackCd: 0, alive: true, respawnT: 0,
+          aggro: true, alertT: 0.6, shootCd: 1.5, dashT: 0, dashCd: 1, vx: 0, vz: 0, event: true });
+      }
+      shockwaves.push({ x: boss.x, z: boss.z, r: 2, hit: false });
+    }
+  }
+  boss.heading = angleDamp(boss.heading, Math.atan2(p.x - boss.x, p.z - boss.z), 3.4, dt);
+  if (boss.chargeT > 0) {
+    boss.chargeT -= dt;
+    boss.x += boss.vx * dt; boss.z += boss.vz * dt;
+    particles.spawn(boss.x, heightAt(boss.x, boss.z) + 1.6, boss.z,
+      { color: [1, 0.5, 0.25], vy: 1, spread: 0.8, ttl: 0.6, size: 1.3, gravity: 0 });
+    if (d < 4.4 && boss.attackCd <= 0) { boss.attackCd = 1.4; hurtPlayer(boss.x, boss.z, 1); }
+    return;
+  }
+  const enraged = frac <= 0.33;
+  const speed = enraged ? 6.4 : 4.4;
+  if (d > 4.2) { boss.x += Math.sin(boss.heading) * speed * dt; boss.z += Math.cos(boss.heading) * speed * dt; }
+  else if (boss.attackCd <= 0) { boss.attackCd = 1.5; hurtPlayer(boss.x, boss.z, 1); }
+  if (boss.chargeCd <= 0 && d > 12 && d < 30) {
+    boss.chargeCd = enraged ? 4.5 : 6.5; boss.chargeT = 0.75;
+    boss.vx = Math.sin(boss.heading) * 19; boss.vz = Math.cos(boss.heading) * 19;
+    audio.dash();
+    toast('👑 Charge incoming!', 'Sidestep!');
+  }
+  if (boss.shootCd <= 0 && d > 9 && d < 34) {
+    boss.shootCd = enraged ? 2.2 : 3.2;
+    for (const off of [-0.22, 0, 0.22]) {
+      const a = Math.atan2(p.x - boss.x, p.z - boss.z) + off;
+      projectiles.push({ x: boss.x, y: heightAt(boss.x, boss.z) + 3.6, z: boss.z,
+        vx: Math.sin(a) * 16, vz: Math.cos(a) * 16, vy: 2.6, hostile: true, t: 0, big: true });
+    }
+    audio.spit();
+  }
+  if (boss.shockCd <= 0 && d < 26) {
+    boss.shockCd = enraged ? 5 : 7;
+    shockwaves.push({ x: boss.x, z: boss.z, r: 2, hit: false });
+    audio.nova();
+  }
+}
+function updateProjectiles(dt) {
+  const p = state.player;
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.t += dt;
+    pr.vy -= 9.5 * dt;
+    pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.z += pr.vz * dt;
+    particles.spawn(pr.x, pr.y, pr.z,
+      { color: pr.friendly ? [0.65, 1, 0.75] : [1, 0.6, 0.25], vy: 0.2, spread: 0.25, ttl: 0.4, size: 0.7, gravity: 0 });
+    let dead = pr.t > 3.2 || pr.y < heightAt(pr.x, pr.z) + 0.2;
+    if (!dead && pr.hostile && dist2d(pr.x, pr.z, p.x, p.z) < 1.35 && Math.abs(pr.y - (p.y + 1.4)) < 1.7) {
+      hurtPlayer(pr.x - pr.vx * 0.1, pr.z - pr.vz * 0.1, pr.big ? 1 : 0.5);
+      dead = true;
+    }
+    if (!dead && pr.friendly) {
+      for (const s of combatants()) {
+        if (s.alive && dist2d(pr.x, pr.z, s.x, s.z) < (s.kind === 'boss' ? 3.4 : 1.6)) {
+          damageSprite(s, 1, Math.atan2(pr.vx, pr.vz), 1.2);
+          dead = true; break;
+        }
+      }
+    }
+    if (dead) {
+      particles.burst(pr.x, Math.max(pr.y, heightAt(pr.x, pr.z) + 0.6), pr.z,
+        pr.friendly ? [0.65, 1, 0.75] : [1, 0.6, 0.25], 10, 2.2);
+      projectiles.splice(i, 1);
+    }
+  }
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const w = shockwaves[i];
+    w.r += 13 * dt;
+    const d = dist2d(p.x, p.z, w.x, w.z);
+    const floor = Math.max(heightAt(p.x, p.z), WATER_Y - 0.55) + (pony.riding ? 1.62 : 0);
+    if (!w.hit && Math.abs(d - w.r) < 1.5 && p.y < floor + 1.1 && !p.onBoat) {
+      w.hit = true;
+      hurtPlayer(w.x, w.z, 1);
+    }
+    if (w.r > 30) shockwaves.splice(i, 1);
+  }
+}
+// Island events, companion, fishing, nodes, drops, safe-zone healing.
+function onEventSpriteDown() {
+  if (islandEvent.kind !== 'raid') return;
+  if (!sprites.some((s) => s.event && s.raid && s.alive)) {
+    islandEvent.kind = null; islandEvent.t = 95;
+    toast('★ Raid repelled!', '+40 XP · the village cheers');
+    gainXp(40, 'Raid repelled'); saveGame(true);
+  }
+}
+function updateSystems(dt) {
+  const p = state.player;
+  state.whirlCd = Math.max(0, (state.whirlCd || 0) - dt);
+  // Safe-zone mending.
+  if (inSafeZone(p.x, p.z) && p.hearts < p.maxHearts && state.mode === 'play') {
+    p.hearts = Math.min(p.maxHearts, p.hearts + dt * 0.12);
+  }
+  // Node regrowth.
+  for (const n of [...state.herbs, ...state.crystals]) {
+    if (n.taken) { n.respawnT -= dt; if (n.respawnT <= 0) n.taken = false; }
+  }
+  // Drops drift to the hero and collect.
+  for (let i = state.drops.length - 1; i >= 0; i--) {
+    const dr = state.drops[i];
+    dr.t += dt;
+    const d = dist2d(p.x, p.z, dr.x, dr.z);
+    if (d < 6 && d > 0.01) { dr.x += (p.x - dr.x) / d * dt * 7; dr.z += (p.z - dr.z) / d * dt * 7; }
+    if (d < 1.6) {
+      if (dr.kind === 'crystal') { state.inv.crystals++; toast('◆ Star crystal drop', `Crystals ${state.inv.crystals}`); }
+      else { state.inv.herbs++; toast('🌿 Emberbloom drop', `Herbs ${state.inv.herbs}`); }
+      audio.gather(); state.drops.splice(i, 1); refreshHud();
+    } else if (dr.t > 60) state.drops.splice(i, 1);
+  }
+  // Fishing bite timing.
+  if (fishing) {
+    fishing.t -= dt;
+    if (fishing.phase === 'wait' && fishing.t <= 0) {
+      fishing.phase = 'bite'; fishing.t = 0.95;
+      audio.fishBite();
+      floaters.push({ x: p.x, y: p.y + 3.4, z: p.z, t: 0, text: '🎣 !', big: true });
+    } else if (fishing.phase === 'bite' && fishing.t <= 0) {
+      fishing = null;
+      toast('🎣 It slipped away…', 'Strike faster next time');
+    }
+  }
+  // Companion Wren: follows, keeps her distance, zaps sprites.
+  if (state.companion) {
+    const c = companion;
+    const d = dist2d(c.x, c.z, p.x, p.z);
+    if (d > 42) { c.x = p.x + 3; c.z = p.z + 3; }
+    else if (d > 5.5) {
+      c.heading = angleDamp(c.heading, Math.atan2(p.x - c.x, p.z - c.z), 6, dt);
+      c.speed = damp(c.speed, d > 14 ? 12.5 : 7.5, 5, dt);
+      c.x += Math.sin(c.heading) * c.speed * dt;
+      c.z += Math.cos(c.heading) * c.speed * dt;
+    } else {
+      c.speed = damp(c.speed, 0, 7, dt);
+      c.heading = angleDamp(c.heading, p.heading, 4, dt);
+    }
+    c.walkPhase += dt * (2.2 + c.speed * 1.55) * Math.min(1, c.speed / 2);
+    c.shootCd = Math.max(0, c.shootCd - dt);
+    if (c.shootCd <= 0) {
+      let best = null, bestD = 24;
+      for (const s of combatants()) {
+        if (!s.alive || !s.aggro) continue;
+        const dd = dist2d(c.x, c.z, s.x, s.z);
+        if (dd < bestD) { best = s; bestD = dd; }
+      }
+      if (best) {
+        c.shootCd = 1.7;
+        c.heading = Math.atan2(best.x - c.x, best.z - c.z);
+        const dd = Math.max(1, bestD);
+        projectiles.push({ x: c.x, y: heightAt(c.x, c.z) + 2.1, z: c.z,
+          vx: (best.x - c.x) / dd * 19, vz: (best.z - c.z) / dd * 19, vy: 2.2, friendly: true, t: 0 });
+        audio.moth(4);
+      }
+    }
+  }
+  // Rotating island events.
+  if (state.mode === 'play' && !shotMode) {
+    if (!islandEvent.kind) {
+      islandEvent.t -= dt;
+      if (islandEvent.t <= 0) {
+        islandEvent.round++;
+        if (islandEvent.round % 2 === 1) {
+          islandEvent.kind = 'raid'; islandEvent.x = -70; islandEvent.z = 104; islandEvent.ends = 150;
+          toast('★ Sprite raid at Sunpatch Farm!', 'Defend the pumpkins — marker on your map');
+          audio.alert();
+          for (let i = 0; i < 4; i++) {
+            sprites.push({ x: -70 + (i - 1.5) * 5, z: 96 + i * 3, homeX: -70, homeZ: 104,
+              hp: 3, maxHp: 3, elite: false, kind: i === 3 ? 'dasher' : 'chaser', heading: 0,
+              state: 'idle', t: 1, hurtT: 0, attackCd: 0, alive: true, respawnT: 0,
+              aggro: true, alertT: 0.8, shootCd: 1.5, dashT: 0, dashCd: 1, vx: 0, vz: 0, event: true, raid: true });
+          }
+        } else {
+          islandEvent.kind = 'star';
+          islandEvent.x = p.x + (Math.random() - 0.5) * 150;
+          islandEvent.z = p.z + (Math.random() - 0.5) * 150;
+          islandEvent.ends = 90;
+          toast('★ A star fell nearby!', 'Reach the marker before it cools');
+          audio.quest();
+        }
+        refreshHud();
+      }
+    } else {
+      islandEvent.ends -= dt;
+      if (islandEvent.kind === 'star' && dist2d(p.x, p.z, islandEvent.x, islandEvent.z) < 4) {
+        islandEvent.kind = null; islandEvent.t = 95;
+        state.inv.crystals += 2;
+        toast('★ Fallen star claimed!', '+2 ◆ crystals · +25 XP');
+        gainXp(25, 'Fallen star'); saveGame(true);
+      } else if (islandEvent.ends <= 0) {
+        if (islandEvent.kind === 'raid') {
+          for (const s of sprites) if (s.raid) s.alive = false;
+          toast('★ The raid melts away…', '');
+        }
+        islandEvent.kind = null; islandEvent.t = 95;
+      }
     }
   }
 }
@@ -946,6 +1566,9 @@ function achievements() {
     ['🦋', 'Moth Friend', moths, 9], ['◎', 'Wind Rider', rings, 8],
     ['♛', 'Elite Hunter', state.eliteKills, 5], ['⚔', 'Sprite Scatterer', state.kills, 25],
     ['⌂', 'Explorer', state.discovered.size, LANDMARKS.length],
+    ['📜', 'Errand Runner', state.errandsDone.length, ERRANDS.length],
+    ['👑', 'Warden Breaker', state.bossDefeated ? 1 : 0, 1],
+    ['✦', 'Lantern Adept', state.level, 5],
   ];
 }
 function openPause() {
@@ -958,6 +1581,34 @@ function openPause() {
     `Lanterns ${state.lanterns.filter((l) => l.lit).length}/7 · Shards ${got}/${state.shards.length} · ` +
     `Moths ${moths}/${state.moths.length} · Wind rings ${rings}/${state.rings.length}<br>` +
     `Sprites scattered ${state.kills} (elites ${state.eliteKills}/5) · Landmarks ${state.discovered.size}/${LANDMARKS.length}<br>Quest: ${currentQuest().title}`;
+  $('pauseStats').innerHTML +=
+    `<br><b>Lv.${state.level}</b> · XP ${state.xp} · Staff +${state.staffPlus}` +
+    ` · Nova ${state.level >= 2 ? 'ready (R)' : 'Lv.2'} · Whirl ${state.level >= 3 ? 'ready (T)' : 'Lv.3'}` +
+    `${state.companion ? ' · 🦋 Wren in party' : ''}`;
+  $('pauseInventory').innerHTML =
+    `🌿 Herbs ${state.inv.herbs} · ◆ Crystals ${state.inv.crystals} · 🐟 Fish ${state.inv.fish}` +
+    ` · 🍵 Tonics ${state.inv.tonics} · 🍲 Feasts ${state.inv.feasts}<br>` +
+    `Cook at a cookpot (🌿🌿 tonic · 🐟+🌿 feast) · Q / 药水 use · C transfer crystal (◆1 → village)`;
+  $('pauseErrands').innerHTML = ERRANDS.map(([icon, name, get, goal, xp], i) => {
+    const done = state.errandsDone.includes(i);
+    return `<div class="errand${done ? ' done' : ''}">${done ? '✅' : icon} ${name} — ${Math.min(get(), goal)}/${goal} · +${xp} XP</div>`;
+  }).join('');
+  $('pauseTravel').innerHTML = state.lanterns.filter((l) => l.lit).length
+    ? state.lanterns.filter((l) => l.lit).map((l) =>
+        `<button data-travel="${l.id}" type="button">✦ ${l.name}</button>`).join('')
+    : '<span style="font-family:Verdana,sans-serif;font-size:12px;color:#8a6a38">Relight a lantern to unlock fast travel</span>';
+  $('pauseTravel').querySelectorAll('[data-travel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const l = state.lanterns.find((x) => x.id === btn.dataset.travel);
+      if (!l) return;
+      const pl = state.player;
+      pl.x = l.x + 3; pl.z = l.z + 3; pl.vx = 0; pl.vz = 0; pl.onBoat = false;
+      pony.riding = false; camFocus = null;
+      closeOverlay();
+      toast(`✦ Fast travel — ${l.name}`, 'The lantern-light carries you');
+      audio.ring(); refreshHud();
+    });
+  });
   $('pauseAchievements').innerHTML = achievements().map(([icon, name, cur, goal]) => {
     const done = cur >= goal;
     return `<div class="badge${done ? ' done' : ''}"><span class="badgeIcon">${icon}</span>` +
@@ -993,6 +1644,11 @@ function saveGame(quiet) {
       rings: state.rings.map((r) => r.cleared),
       moths: state.moths.map((m) => m.taken),
       eliteKills: state.eliteKills,
+      xp: state.xp, level: state.level, inv: state.inv,
+      gathered: state.gathered, crafted: state.crafted, fishCaught: state.fishCaught,
+      errandsDone: state.errandsDone, bossDefeated: state.bossDefeated,
+      rodePony: state.rodePony, staffPlus: state.staffPlus, companion: state.companion,
+      maxHearts: state.player.maxHearts,
       skyTime: sky.time,
     }));
   } catch { if (!quiet) toast('Save unavailable', 'This browser blocks local storage'); }
@@ -1012,6 +1668,21 @@ function loadGame() {
     s.rings?.forEach((cleared, i) => { if (state.rings[i]) state.rings[i].cleared = !!cleared; });
     s.moths?.forEach((taken, i) => { if (state.moths[i]) state.moths[i].taken = !!taken; });
     state.eliteKills = s.eliteKills || 0;
+    state.xp = s.xp || 0;
+    state.level = levelForXp(state.xp);
+    if (s.inv) state.inv = { herbs: 0, crystals: 0, fish: 0, tonics: 0, feasts: 0, ...s.inv };
+    state.gathered = s.gathered || 0;
+    state.crafted = s.crafted || 0;
+    state.fishCaught = s.fishCaught || 0;
+    state.errandsDone = Array.isArray(s.errandsDone) ? s.errandsDone : [];
+    state.bossDefeated = !!s.bossDefeated;
+    if (state.bossDefeated) boss.alive = false;
+    state.rodePony = !!s.rodePony;
+    state.staffPlus = s.staffPlus || 0;
+    state.companion = !!s.companion;
+    if (state.companion) { companion.x = state.player.x + 3; companion.z = state.player.z + 3; }
+    state.player.maxHearts = Math.max(5, s.maxHearts || 5,
+      state.level >= 3 ? 6 : 5, state.bossDefeated ? 7 : 5);
     if (typeof s.skyTime === 'number') sky.time = s.skyTime;
     return true;
   } catch { return false; }
@@ -1033,6 +1704,18 @@ function startGame(continueSave) {
     state.rings.forEach((r) => { r.cleared = false; r.coolT = 0; });
     state.moths.forEach((m) => { m.taken = false; });
     state.eliteKills = 0;
+    state.xp = 0; state.level = 1; state.novaCd = 0; state.whirlCd = 0;
+    state.inv = { herbs: 0, crystals: 0, fish: 0, tonics: 0, feasts: 0 };
+    state.gathered = 0; state.crafted = 0; state.fishCaught = 0;
+    state.errandsDone = []; state.bossDefeated = false; state.rodePony = false;
+    state.staffPlus = 0; state.companion = false; state.feastT = 0; state.drops = [];
+    state.herbs.forEach((h) => { h.taken = false; });
+    state.crystals.forEach((c) => { c.taken = false; });
+    boss.alive = true; boss.hp = boss.maxHp; boss.aggro = false;
+    boss.x = BOSS_HOME.x; boss.z = BOSS_HOME.z;
+    boss.summoned66 = false; boss.summoned33 = false;
+    pony.x = PONY_HOME.x; pony.z = PONY_HOME.z; pony.riding = false; pony.speed = 0;
+    p.maxHearts = 5;
     const yaw0 = Math.PI + 0.3;
     state.camera = { yaw: yaw0, pitch: 0.2, dist: 13, tYaw: yaw0, tPitch: 0.2, tDist: 13 };
   }
@@ -1082,6 +1765,8 @@ function stageShot(name) {
     state.shards.slice(0, 5).forEach((s) => { s.taken = true; });
     state.moths.slice(0, 3).forEach((m) => { m.taken = true; });
     state.rings[0].cleared = true;
+    state.xp = 55; state.level = 2; state.inv.herbs = 3; state.inv.tonics = 1; state.gathered = 4;
+    pony.x = 8.5; pony.z = 129; pony.heading = Math.PI + 0.5;
   } else if (name === 'ruins') {
     // Golden-hour combat at Emberkeep: hero mid-swing in the open,
     // ember sprites closing from three sides, broken towers behind.
@@ -1104,6 +1789,10 @@ function stageShot(name) {
     state.moths.slice(0, 5).forEach((m) => { m.taken = true; });
     state.rings.slice(0, 3).forEach((r) => { r.cleared = true; });
     state.eliteKills = 1;
+    state.xp = 210; state.level = 4; state.staffPlus = 2; state.companion = true; state.gathered = 9; state.errandsDone = [0, 6, 10]; state.rodePony = true;
+    companion.x = 33; companion.z = -90; companion.heading = face(18, -130);
+    boss.x = 15; boss.z = -105; boss.hp = 21; boss.aggro = true;
+    boss.heading = Math.atan2(p.x - boss.x, p.z - boss.z);
     state.shards.slice(0, 9).forEach((s) => { s.taken = true; });
   } else if (name === 'coast') {
     // Bright morning sail: boat big in the foreground, the whole
@@ -1122,6 +1811,7 @@ function stageShot(name) {
     state.moths.slice(0, 7).forEach((m) => { m.taken = true; });
     state.rings.slice(0, 6).forEach((r) => { r.cleared = true; });
     state.eliteKills = 4;
+    state.xp = 330; state.level = 5; state.inv.fish = 2; state.gathered = 12; state.errandsDone = [0, 2, 6, 7, 10]; state.rodePony = true;
     rainbowT = 42; // post-storm rainbow over the coast
     for (let i = 0; i < 34; i++) {
       const back = i * 0.55;
@@ -1148,6 +1838,8 @@ function stageShot(name) {
     state.moths.forEach((m) => { m.taken = true; });
     state.rings.forEach((r) => { r.cleared = true; });
     state.eliteKills = 5;
+    state.xp = 470; state.level = 6; state.bossDefeated = true; boss.alive = false;
+    state.errandsDone = ERRANDS.map((_, i) => i); state.rodePony = true; state.gathered = 16;
   }
   // Optional staging overrides (?px=&pz=&yaw=&pitch=&dist=&time=) so
   // the maker can tune screenshot composition without code edits.
@@ -1343,13 +2035,86 @@ function render(dt) {
       }
     });
   }
-  for (const s of sprites) {
+  // v5 world dressing: gather nodes, cookpots, quest board, anvil,
+  // pony, companion, drops, projectiles, shockwaves, event marker.
+  for (const h of state.herbs) {
+    if (!h.taken && dist2d(h.x, h.z, p.x, p.z) < 130) drawHerb(dyn, h.x, heightAt(h.x, h.z), h.z, state.time, h.id * 1.3);
+  }
+  for (const c of state.crystals) {
+    if (!c.taken && dist2d(c.x, c.z, p.x, p.z) < 150) drawCrystal(dyn, c.x, heightAt(c.x, c.z), c.z, state.time, c.id * 1.7);
+  }
+  for (const c of COOKPOTS) {
+    if (dist2d(c.x, c.z, p.x, p.z) < 90) drawCookpot(dyn, c.x, heightAt(c.x, c.z), c.z, state.time);
+  }
+  if (dist2d(5, 99, p.x, p.z) < 80) {
+    const by = heightAt(5, 99);
+    dyn.box(5, by + 1.5, 99, 2.6, 2.0, 0.22, hexColor('#8a5a3a'), { ry: 0.5 });
+    dyn.box(5, by + 1.55, 98.86, 2.25, 1.65, 0.1, hexColor('#f6e8c8'), { ry: 0.5, emissive: 0.35 });
+    dyn.box(5, by + 2.75, 99, 3.0, 0.22, 0.7, hexColor('#c2503c'), { ry: 0.5 });
+    for (const off of [-1.05, 1.05]) dyn.cylinder(5 + off, by, 99, 0.11, 0.13, 2.6, hexColor('#6b4a2f'), 6);
+  }
+  if (dist2d(-11, 98, p.x, p.z) < 80) {
+    const ay = heightAt(-11, 98);
+    dyn.box(-11, ay + 0.45, 98, 1.5, 0.9, 1.1, hexColor('#6b4a2f'), {});
+    dyn.box(-11, ay + 1.15, 98, 1.9, 0.5, 0.8, hexColor('#3a3f46'), {});
+    dyn.cone(-9.9, ay + 1.15, 98, 0.32, 1.1, hexColor('#3a3f46'), 6, { rz: -Math.PI / 2 });
+    dyn.sphere(-11, ay + 1.75 + Math.sin(state.time * 3) * 0.12, 98, 0.3,
+      hexColor('#7fe3e0'), { rings: 5, segments: 8, emissive: 0.9 });
+  }
+  drawPony(dyn, pony.x, heightAt(pony.x, pony.z), pony.z, pony.heading, state.time,
+    pony.riding ? p.speed : 0, pony.phase);
+  if (state.companion) {
+    drawPerson(dyn, companion.x, heightAt(companion.x, companion.z), companion.z, companion.heading, {
+      time: state.time + 7, speed: companion.speed, phase: companion.walkPhase,
+      tunic: hexColor('#2c6e3a'), hat: 'hood', scale: 0.96,
+    });
+    const bob = Math.sin(state.time * 3.2) * 0.2;
+    dyn.sphere(companion.x, heightAt(companion.x, companion.z) + 3.35 + bob, companion.z, 0.24,
+      hexColor('#aef2c8'), { rings: 5, segments: 8, emissive: 1.1 });
+  }
+  for (const dr of state.drops) {
+    const dy = heightAt(dr.x, dr.z) + 0.9 + Math.sin(state.time * 4 + dr.x) * 0.18;
+    if (dr.kind === 'crystal') drawCrystal(dyn, dr.x, dy - 0.7, dr.z, state.time, dr.x);
+    else dyn.sphere(dr.x, dy, dr.z, 0.34, hexColor('#ffb03a'), { rings: 5, segments: 8, emissive: 1.0 });
+  }
+  for (const pr of projectiles) {
+    dyn.sphere(pr.x, pr.y, pr.z, pr.big ? 0.55 : 0.38,
+      hexColor(pr.friendly ? '#aef2c8' : '#ff8a3c'), { rings: 6, segments: 9, emissive: 1.35 });
+  }
+  for (const w of shockwaves) {
+    const wy = heightAt(w.x, w.z);
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const sx = w.x + Math.sin(a) * w.r, sz = w.z + Math.cos(a) * w.r;
+      dyn.box(sx, heightAt(sx, sz) + 0.75, sz, 1.15, 1.5, 0.4,
+        hexColor('#ff7a3c'), { ry: a, emissive: 0.95 });
+    }
+    void wy;
+  }
+  if (islandEvent.kind) {
+    const ey = heightAt(islandEvent.x, islandEvent.z);
+    const bob = Math.sin(state.time * 3.4) * 0.7;
+    dyn.cone(islandEvent.x, ey + 10 + bob, islandEvent.z, 1.5, 3.6, hexColor('#ffd23c'), 4,
+      { rx: Math.PI, emissive: 1.0 });
+    dyn.cylinder(islandEvent.x, ey, islandEvent.z, 0.08, 0.6, 17, hexColor('#ffd97a'), 6,
+      { emissive: 0.5, cap: false });
+  }
+  // Boss arena ring at Emberkeep.
+  if (dist2d(BOSS_HOME.x, BOSS_HOME.z, p.x, p.z) < 170 && !state.bossDefeated) {
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + state.time * 0.12;
+      const sx = BOSS_HOME.x + Math.sin(a) * 24, sz = BOSS_HOME.z + Math.cos(a) * 24;
+      dyn.box(sx, heightAt(sx, sz) + 1.1 + Math.sin(state.time * 2.4 + i) * 0.25, sz,
+        0.55, 2.2, 0.55, hexColor(boss.aggro ? '#ff5a3c' : '#8a6ee8'), { ry: a, emissive: 0.8 });
+    }
+  }
+  for (const s of combatants()) {
     if (s.alive && dist2d(s.x, s.z, p.x, p.z) < 190) {
       const shake = s.hurtT > 0 ? Math.sin(state.time * 70 + s.x) * 0.14 : 0;
-      drawEmberSprite(dyn, s.x + shake, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0, { elite: s.elite });
-      if (s.elite && (s.aggro || s.hp < s.maxHp)) {
+      drawEmberSprite(dyn, s.x + shake, heightAt(s.x, s.z), s.z, s.heading, state.time, s.hurtT > 0, { elite: s.elite, kind: s.kind });
+      if ((s.elite || s.kind === 'boss' || s.aggro) && (s.aggro || s.hp < s.maxHp)) {
         // Elite health bar, billboarded to the camera.
-        const hy = heightAt(s.x, s.z) + 4.6;
+        const hy = heightAt(s.x, s.z) + (s.kind === 'boss' ? 7.6 : 4.6);
         const frac = Math.max(0, s.hp / s.maxHp);
         dyn.box(s.x, hy, s.z, 3.4, 0.42, 0.16, hexColor('#2c1a30'), { ry: state.camera.yaw, emissive: 0.25 });
         const off = (1 - frac) * 1.6;
@@ -1407,7 +2172,7 @@ function render(dt) {
   drawPerson(dyn, p.x, p.y, p.z, p.heading, {
     time: state.time, speed: p.speed, phase: p.walkPhase,
     holdingStaff: true, sword: true, hero: true, scale: 1.16,
-    tunic: hexColor('#2e7d7b'), hat: 'hood',
+    tunic: hexColor('#2e7d7b'), hat: 'hood', riding: pony.riding,
     attack: p.attackT > 0, attackT: 1 - p.attackT / p.attackDur, combo: p.comboStep,
   });
   if (p.gliding) {
@@ -1567,7 +2332,7 @@ function frame(ts) {
   render(dt);
 }
 // Debug/testing handle (also handy for curious players in devtools).
-window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys, attack, interact, achievements,
+window.__ember = { state, boat, sprites, npcs, sky, heightAt, keys, attack, interact, achievements, boss, pony, companion, projectiles, shockwaves, islandEvent, gainXp, emberNova, whirlArc, useTonic, useTransferCrystal, checkErrands, ERRANDS, damageSprite,
   get rainbowT() { return rainbowT; }, set rainbowT(v) { rainbowT = v; },
   get touchStick() { return touchStick; }, get touchCam() { return touchCam; } };
 if (shotMode) stageShot(shotMode);

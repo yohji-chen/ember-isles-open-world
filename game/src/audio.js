@@ -123,6 +123,14 @@ export class GameAudio {
     [392, 523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.55, 'triangle', 0.16, i * 0.08));
     this.tone(98, 0.5, 'sine', 0.18, 0, 49);
   }
+  gather() { this.tone(740, 0.18, 'triangle', 0.13); this.tone(1108, 0.26, 'sine', 0.11, 0.07); }
+  craft() { [523, 659, 880].forEach((f, i) => this.tone(f, 0.34, 'triangle', 0.13, i * 0.08)); this.tone(220, 0.3, 'sine', 0.08, 0, 440); }
+  nova() { this.tone(160, 0.55, 'sawtooth', 0.12, 0, 880); this.tone(80, 0.6, 'sine', 0.2, 0, 40); }
+  spit() { this.tone(980, 0.16, 'square', 0.045, 0, 420); }
+  dash() { this.tone(420, 0.22, 'sawtooth', 0.05, 0, 1250); }
+  bossRoar() { this.tone(82, 0.9, 'sawtooth', 0.2, 0, 55); this.tone(123, 0.8, 'square', 0.1, 0.08, 73); }
+  fishBite() { this.tone(1560, 0.1, 'triangle', 0.12); this.tone(1560, 0.1, 'triangle', 0.12, 0.14); }
+  neigh() { this.tone(660, 0.32, 'triangle', 0.1, 0, 990); this.tone(880, 0.24, 'triangle', 0.08, 0.18, 587); }
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.value = m ? 0 : 0.5;

@@ -20,6 +20,8 @@
   <button id="btnJump" type="button">跳跃</button>
   <button id="btnInteract" type="button">交互</button>
   <button id="btnAttack" type="button">攻击</button>
+  <button id="btnSkill" type="button">技能</button>
+  <button id="btnTonic" type="button">药水</button>
 </div>
 <button id="btnPause" type="button" aria-label="Pause">Ⅱ</button>
 
@@ -30,6 +32,7 @@
       <span id="shards">◆ 0/24</span>
       <span id="lanterns">✦ 0/7</span>
       <span id="clock">☀ 08:38</span>
+      <span id="levelBadge">Lv.1</span>
     </div>
   </div>
   <div id="questCard">
@@ -38,10 +41,13 @@
     <div id="questText">Follow the gold arrow and trail north to Elder Maren in Lantern Village. Talk to her (E / 交互).</div>
     <div id="questDistance"></div>
     <div id="questHint"></div>
+    <div id="errandLine"></div>
   </div>
   <canvas id="minimap" width="196" height="196"></canvas>
   <div id="compass"><span id="compassStrip">N · · · NE · · · E · · · SE · · · S · · · SW · · · W · · · NW · · · N</span><div id="compassNeedle">▼</div></div>
   <div id="objectiveBanner"><span id="objectiveArrow">➤</span><span id="objectiveLabel">Find Elder Maren</span><span id="objectiveDist"></span></div>
+  <div id="bossBar" class="hidden"><div id="bossName">The Ashen Warden</div><div id="bossTrack"><div id="bossFill"></div></div></div>
+  <div id="xpWrap"><div id="xpFill"></div></div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
   <div id="dialogue" class="hidden">
@@ -64,6 +70,8 @@
     <div id="titleStats">
       <span>✦ 7 lanterns</span><span>⌂ 12 landmarks</span><span>◆ 24 star shards</span>
       <span>◎ 8 wind rings</span><span>🦋 9 golden moths</span><span>♛ 5 elite sprites</span>
+      <span>📜 12 island errands</span><span>🌿 gather &amp; cook</span><span>🐴 ride Cinder</span>
+      <span>👑 boss: the Ashen Warden</span><span>✦ level up &amp; Ember Nova</span>
       <span>⛵ sail · swim · glide</span><span>☀ day/night, rain &amp; rainbows</span>
     </div>
     <div id="firstGoal">✦ <b>First goal:</b> catch the <b>golden moth</b> on the road, follow the gold arrow to <b>Elder Maren</b>, then relight the first lantern.</div>
@@ -73,9 +81,11 @@
       <span><b>W A S D</b> move</span><span><b>Mouse drag</b> camera</span>
       <span><b>Shift</b> sprint</span><span><b>Space</b> jump / glide</span>
       <span><b>E</b> talk · use</span><span><b>F / Click</b> swing staff</span>
-      <span><b>M</b> map</span><span><b>Esc</b> pause</span>
+      <span><b>R</b> Ember Nova</span><span><b>T</b> Whirl</span>
+      <span><b>Q</b> tonic</span><span><b>C</b> transfer crystal</span>
+      <span><b>M</b> map</span><span><b>Esc</b> pause · errands · fast travel</span>
     </div>
-    <div id="touchHint">📱 Phone: left stick moves (push fully to sprint) · drag right side for camera · tap <b>交互</b> to talk / relight · <b>地图</b> map · <b>Ⅱ</b> pause</div>
+    <div id="touchHint">📱 Phone: left stick moves (push fully to sprint) · drag right side for camera · tap <b>交互</b> to talk / relight · <b>技能</b> Nova (Lv.2) · <b>药水</b> tonic · <b>地图</b> map · <b>Ⅱ</b> pause / errands / fast travel</div>
   </div>
 </div>
 
@@ -83,7 +93,7 @@
   <div id="mapCard">
     <h2>Emberfall Island</h2>
     <canvas id="bigmap" width="560" height="560"></canvas>
-    <div id="mapHint">M / Esc / tap to close · gold ◆ quest · cyan ◆ shards · ◎ wind rings · 🦋 moths · ○ villagers</div>
+    <div id="mapHint">M / Esc / tap to close · gold ◆ quest · cyan ◆ shards · ◎ rings · 🦋 moths · 🌿 herbs · 👑 boss · ★ event</div>
   </div>
 </div>
 
@@ -95,6 +105,11 @@
     <button id="soundBtn">Sound: on</button>
     <button id="restartBtn">Restart from the village</button>
     <div id="pauseStats"></div>
+    <div id="pauseInventory"></div>
+    <div id="pauseErrandsTitle">📜 Island errands</div>
+    <div id="pauseErrands"></div>
+    <div id="pauseTravelTitle">✦ Fast travel (lit lanterns)</div>
+    <div id="pauseTravel"></div>
     <div id="pauseBookTitle">🏆 Collection book</div>
     <div id="pauseAchievements"></div>
   </div>

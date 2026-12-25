@@ -143,3 +143,33 @@ export const GOLDEN_MOTHS = [
   [-2, 126], [10, 100], [-84, 98], [-118, 52], [-128, -16],
   [72, 40], [122, 56], [8, -118], [-20, 158],
 ].map(([x, z], i) => ({ id: i, x, z, taken: false, phase: i * 1.7 }));
+
+// ---- v5 systems content ----
+// Emberbloom herbs and star crystals: gatherable nodes that regrow.
+// Herbs brew tonics; crystals are the island's crafting spark.
+export const HERBS = [
+  [6, 122], [-6, 104], [16, 84], [-70, 112], [-104, 92], [-122, 40],
+  [-146, -8], [-120, -44], [-64, -62], [-8, -84], [34, -112], [66, -72],
+  [92, 44], [70, 18], [116, 76], [146, 104], [-34, 140], [44, 66],
+].map(([x, z], i) => ({ id: i, x, z, taken: false, respawnT: 0 }));
+export const CRYSTALS = [
+  [-118, -122], [-96, -96], [8, -148], [52, -128], [124, -96],
+  [-148, -64], [150, 44], [96, -34], [-58, 74], [24, 24],
+].map(([x, z], i) => ({ id: i, x, z, taken: false, respawnT: 0 }));
+// Cooking pots where herbs (and fish) become tonics and feasts.
+export const COOKPOTS = [
+  { id: 'village', name: 'Village cookpot', x: -7, z: 90 },
+  { id: 'farm', name: 'Farm cookpot', x: -84, z: 100 },
+  { id: 'harbor', name: 'Harbor cookpot', x: -4, z: 156 },
+];
+// Fishing spots: cast, wait for the bite, strike.
+export const FISH_SPOTS = [
+  { id: 'harbor', name: 'Harbor pier', x: -18, z: 176 },
+  { id: 'lake', name: 'Mirror Lake shore', x: 72, z: 16 },
+  { id: 'shrine', name: 'Shrine shallows', x: 140, z: 78 },
+  { id: 'cape', name: 'Dawnspire rocks', x: 176, z: 142 },
+];
+// The Ashen Warden: a boss nesting in the Emberkeep ruins.
+export const BOSS_HOME = { x: 18, z: -150, name: 'The Ashen Warden' };
+// Cinder, the ember pony, waits by the harbor road.
+export const PONY_HOME = { x: 11, z: 126, name: 'Cinder the pony' };

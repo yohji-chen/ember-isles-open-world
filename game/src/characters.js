@@ -22,7 +22,7 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
   // would teleport the pose whenever speed, and so freq, changes.
   const phase = opts.phase !== undefined ? opts.phase : t * (4 + speed * 1.5);
   const walkAmp = Math.min(1, speed / 5);
-  const walk = Math.sin(phase) * walkAmp * 0.75;
+  const walk = opts.riding ? 0.85 : Math.sin(phase) * walkAmp * 0.75;
   const bob = Math.abs(Math.sin(phase)) * 0.09 * walkAmp;
   const tunic = opts.tunic || hexColor('#2e7d7b');
   const trousers = opts.trousers || hexColor('#5b4632');
@@ -114,13 +114,22 @@ export function drawPerson(b, x, y, z, heading, opts = {}) {
 }
 
 export function drawEmberSprite(b, x, y, z, heading, time, hurt, opts = {}) {
-  // Elite sprites are the violet crowned brutes nesting at the great
-  // camps: bigger, tougher, and readable as a threat from far off.
+  // Kinds read at a glance: orange chasers, teal spitters that keep
+  // their distance and lob embers, magenta dashers that telegraph and
+  // lunge, violet crowned elites, and the huge horned Ashen Warden.
   const elite = !!opts.elite;
-  const sc = elite ? 1.55 : 1;
+  const kind = opts.kind || (elite ? 'elite' : 'chaser');
+  const sc = kind === 'boss' ? 2.7 : elite ? 1.55 : kind === 'dasher' ? 0.9 : 1;
   const hover = Math.sin(time * 3.1 + x) * 0.28 * sc;
-  const body = hurt ? hexColor('#ffffff') : elite ? hexColor('#6e2a8c') : hexColor('#b93a0c');
-  const flame = elite ? hexColor('#7fe3e0') : hexColor('#ffb03a');
+  const body = hurt ? hexColor('#ffffff')
+    : kind === 'boss' ? hexColor('#3a2438')
+    : elite ? hexColor('#6e2a8c')
+    : kind === 'spitter' ? hexColor('#1d7a72')
+    : kind === 'dasher' ? hexColor('#a52e7a') : hexColor('#b93a0c');
+  const flame = kind === 'boss' ? hexColor('#ff5a3c')
+    : elite ? hexColor('#7fe3e0')
+    : kind === 'spitter' ? hexColor('#aef2c8')
+    : kind === 'dasher' ? hexColor('#ffd97a') : hexColor('#ffb03a');
   b.disc(x, y + 0.07, z, 0.62 * sc, hexColor('#2c4426'), 12);
   b.sphere(x, y + 1.12 * sc + hover, z, 0.78 * sc, body, { rings: 6, segments: 10, emissive: elite ? 0.55 : 0.42, scaleY: 1.12 });
   b.cone(x, y + 1.72 * sc + hover, z, 0.5 * sc, 1.15 * sc, flame, 8, { emissive: 1.05 });
@@ -132,7 +141,23 @@ export function drawEmberSprite(b, x, y, z, heading, time, hurt, opts = {}) {
     const flap = Math.sin(time * 14 + side) * 0.55;
     b.box(x + Math.cos(heading) * side * 0.85 * sc, y + 1.25 * sc + hover + flap * 0.3 * sc,
       z - Math.sin(heading) * side * 0.85 * sc, 0.75 * sc, 0.08, 0.42 * sc,
-      elite ? hexColor('#c9a7eb') : hexColor('#ffd97a'), { ry: heading, rz: side * (0.5 + flap * 0.4), emissive: 0.4 });
+      elite || kind === 'boss' ? hexColor('#c9a7eb') : hexColor('#ffd97a'), { ry: heading, rz: side * (0.5 + flap * 0.4), emissive: 0.4 });
+  }
+  if (kind === 'boss') {
+    // Curved horns, a molten core and shoulder spikes: a boss, not a sprite.
+    for (const side of [-1, 1]) {
+      b.cone(x + Math.cos(heading) * side * 1.55, y + 5.6 + hover, z - Math.sin(heading) * side * 1.55,
+        0.42, 2.3, hexColor('#e8dcc4'), 6, { rz: side * 0.85, emissive: 0.25 });
+      b.cone(x + Math.cos(heading) * side * 2.15, y + 3.4 + hover, z - Math.sin(heading) * side * 2.15,
+        0.5, 1.7, hexColor('#6e2a8c'), 5, { rz: side * 1.1, emissive: 0.5 });
+    }
+    b.sphere(x + fx * 1.75, y + 2.9 + hover, z + fz * 1.75, 0.72,
+      hexColor('#ffcf5e'), { rings: 6, segments: 10, emissive: 1.5 });
+  }
+  if (kind === 'spitter') {
+    // A glowing throat sac: it is about to spit.
+    b.sphere(x + fx * 0.72, y + 0.82 + hover, z + fz * 0.72, 0.34,
+      hexColor('#aef2c8'), { rings: 5, segments: 8, emissive: 1.1 });
   }
   if (elite) {
     // A crooked gold crown, so "that one is different" needs no words.
@@ -210,4 +235,86 @@ export function drawLanternPost(b, x, y, z, lit, time) {
   b.sphere(x, y + 3.55, z, 0.62, lit ? hexColor('#ffb03a') : hexColor('#8d857b'),
     { rings: 6, segments: 10, emissive: flame });
   b.cone(x, y + 4.25, z, 1.05, 0.8, hexColor('#2e7d7b'), 8);
+}
+
+// Cinder the ember pony: a chunky low-poly mount with a glowing mane.
+export function drawPony(b, x, y, z, heading, time, speed = 0, phase = 0) {
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  const px = Math.cos(heading), pz = -Math.sin(heading);
+  const gallop = Math.min(1, speed / 14);
+  const bob = Math.abs(Math.sin(phase)) * 0.22 * gallop + Math.sin(time * 2) * 0.03;
+  const coat = hexColor('#8a5a3a'), dark = hexColor('#5b3a22');
+  b.disc(x, y + 0.06, z, 1.25, hexColor('#2c4426'), 12);
+  b.box(x, y + 1.75 + bob, z, 1.15, 1.05, 2.7, coat, { ry: heading });
+  b.box(x + fx * 1.55, y + 2.25 + bob, z + fz * 1.55, 0.72, 0.85, 1.25, coat,
+    { ry: heading, rx: 0.5 });
+  b.box(x + fx * 2.05, y + 1.95 + bob, z + fz * 2.05, 0.55, 0.5, 0.8,
+    hexColor('#a8744a'), { ry: heading, rx: 0.5 });
+  for (const side of [-1, 1]) {
+    b.cone(x + fx * 1.25 + px * side * 0.3, y + 2.95 + bob, z + fz * 1.25 + pz * side * 0.3,
+      0.14, 0.5, dark, 5);
+    b.box(x + fx * 1.78 + px * side * 0.34, y + 2.42 + bob, z + fz * 1.78 + pz * side * 0.34,
+      0.1, 0.14, 0.06, hexColor('#26303a'), { ry: heading });
+  }
+  // Ember mane and tail.
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    b.box(x + fx * (1.35 - t * 0.9), y + 2.75 - t * 0.55 + bob, z + fz * (1.35 - t * 0.9),
+      0.22, 0.62, 0.4, hexColor(i % 2 ? '#ff8a3c' : '#ffb03a'),
+      { ry: heading, rx: 0.55, emissive: 0.75 });
+  }
+  b.box(x - fx * 1.65, y + 1.85 + bob, z - fz * 1.65, 0.3, 1.25, 0.42,
+    hexColor('#ff8a3c'), { ry: heading, rx: -0.5 + Math.sin(time * 3.4) * 0.16, emissive: 0.6 });
+  // Saddle blanket + saddle.
+  b.box(x, y + 2.34 + bob, z, 1.35, 0.16, 1.35, hexColor('#c2503c'), { ry: heading });
+  b.box(x, y + 2.5 + bob, z, 0.95, 0.22, 1.0, hexColor('#6b4a2f'), { ry: heading });
+  // Legs: diagonal pairs gallop together.
+  const legPos = [[0.42, 0.95, 0], [-0.42, 0.95, Math.PI], [0.42, -0.95, Math.PI], [-0.42, -0.95, 0]];
+  for (const [side, along, off] of legPos) {
+    const swing = Math.sin(phase + off) * (0.25 + gallop * 0.75);
+    b.box(x + px * side + fx * (along + Math.sin(swing) * 0.55),
+      y + 0.78 + bob * 0.4, z + pz * side + fz * (along + Math.sin(swing) * 0.55),
+      0.3, 1.5, 0.34, dark, { ry: heading, rx: swing });
+  }
+}
+
+// Gatherable emberbloom: glowing orange blossoms on green stems.
+export function drawHerb(b, x, y, z, time, phase = 0) {
+  const sway = Math.sin(time * 2.1 + phase) * 0.08;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + phase;
+    const ox = Math.cos(a) * 0.55, oz = Math.sin(a) * 0.55;
+    b.cylinder(x + ox, y, z + oz, 0.05, 0.07, 1.05, hexColor('#2c6e3a'), 5);
+    b.sphere(x + ox + sway, y + 1.18 + Math.sin(time * 3 + i) * 0.07, z + oz, 0.3,
+      hexColor(i % 2 ? '#ffb03a' : '#ff7a4a'), { rings: 5, segments: 8, emissive: 0.95 });
+    b.sphere(x + ox + sway, y + 1.3, z + oz, 0.14, hexColor('#ffe9a8'),
+      { rings: 4, segments: 6, emissive: 1.2 });
+  }
+  b.disc(x, y + 0.07, z, 0.95, hexColor('#2c5a2e'), 10, 0.35);
+}
+
+// Star crystal cluster: cyan spikes humming with light.
+export function drawCrystal(b, x, y, z, time, phase = 0) {
+  const pulse = 0.75 + Math.sin(time * 2.6 + phase) * 0.25;
+  const spikes = [[0, 0, 1.9, 0], [0.55, 0.3, 1.25, 0.4], [-0.5, -0.25, 1.05, -0.45], [0.15, -0.6, 0.8, 0.2]];
+  for (const [ox, oz, h, tilt] of spikes) {
+    b.cone(x + ox, y + h / 2, z + oz, 0.34, h, hexColor('#54d8e8'), 5,
+      { rz: tilt, emissive: pulse });
+  }
+  b.disc(x, y + 0.07, z, 0.9, hexColor('#2c5a6a'), 10, 0.35);
+}
+
+// A village cookpot over a small fire.
+export function drawCookpot(b, x, y, z, time) {
+  b.disc(x, y + 0.06, z, 1.05, hexColor('#4a4038'), 12);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    b.sphere(x + Math.cos(a) * 0.85, y + 0.22, z + Math.sin(a) * 0.85, 0.3,
+      hexColor('#8d857b'), { rings: 4, segments: 6 });
+  }
+  const flick = 1 + Math.sin(time * 11 + x) * 0.22;
+  b.cone(x, y + 0.55, z, 0.5, 1.0 * flick, hexColor('#ff8a3c'), 7, { emissive: 1.2 });
+  b.cone(x, y + 0.62, z, 0.3, 0.75 * flick, hexColor('#ffd97a'), 6, { emissive: 1.35 });
+  b.sphere(x, y + 1.25, z, 0.78, hexColor('#3a3f46'), { rings: 6, segments: 10, scaleY: 0.82 });
+  b.cylinder(x, y + 1.72, z, 0.62, 0.62, 0.12, hexColor('#e8763a'), 10, { emissive: 0.35 });
 }
