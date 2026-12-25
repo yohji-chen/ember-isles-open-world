@@ -36,6 +36,10 @@ void main() {
   float hemi = 0.5 + 0.5 * n.y;
   vec3 light = uAmbient * (0.75 + 0.45 * hemi) + uSunColor * diff;
   vec3 col = vColor.rgb * light + vColor.rgb * vColor.a;
+  // Gentle saturation + warmth lift: flat-shaded colours read vivid
+  // instead of washed out, without touching the palette itself.
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(luma), col, 1.08) * vec3(1.02, 1.0, 0.98);
   float dist = length(vWorld - uCameraPos);
   float fog = smoothstep(uFogRange.x, uFogRange.y, dist);
   col = mix(col, uFogColor, fog);

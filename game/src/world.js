@@ -122,11 +122,11 @@ export function slopeAt(x, z) {
 
 const PALETTE = {
   deepSand: hexColor('#c9a86a'), sand: hexColor('#ecd29a'),
-  grass: hexColor('#4f9e46'), grassDry: hexColor('#8ab854'),
+  grass: hexColor('#4c9c44'), grassDry: hexColor('#8ab854'),
   forestFloor: hexColor('#4c8a4a'), rock: hexColor('#8a7f74'),
   darkRock: hexColor('#5d564f'), snow: hexColor('#f4f8ff'),
   ash: hexColor('#4a403e'), lavaRock: hexColor('#6e3a2e'),
-  road: hexColor('#dec08a'), roadEdge: hexColor('#c4a26a'),
+  road: hexColor('#e8cb92'), roadEdge: hexColor('#c9a668'),
   seabed: hexColor('#6f9a8a'), plaza: hexColor('#d9c49a'),
 };
 export function groundColor(x, z, h, slope) {

@@ -274,6 +274,11 @@ export function buildScenery() {
     const h = heightAt(x, z);
     if (h < 1.1 || h > 26) continue;
     if (roadDistance(x, z) < 5.2) continue;
+    // Vista corridors: no random tree may swallow the hero or camera on
+    // the harbor road (opening frame) or the Emberkeep approach.
+    if (z > 86 && z < 162 && x > -28 && x < 36 && roadDistance(x, z) < 13) continue;
+    if (Math.hypot(x - 3, z - 138) < 25) continue; // spawn camera clearing
+    if (z > -126 && z < -76 && x > -6 && x < 38 && roadDistance(x, z) < 9.5) continue;
     let nearLandmark = false;
     for (const l of LANDMARKS) {
       if (Math.hypot(x - l.x, z - l.z) < 15) { nearLandmark = true; break; }
@@ -314,6 +319,79 @@ export function buildScenery() {
     [14, 30], [18, -70], [66, 20], [-90, -108], [70, -140]]) {
     lampPost(solid, lx, lz);
   }
+
+  // ---- Harbor-road dressing: the first screen a new player sees. ----
+  // Blossom/autumn trees, flower meadows, fences, pennant strings and a
+  // hand cart flank the road from spawn to Lantern Village, so the
+  // opening vista reads inhabited and festive, not empty grass.
+  for (const [tx, tz, kind] of [[-11, 129, 'blossom'], [13, 123, 'autumn'],
+      [-14, 113, 'blossom'], [16, 109, 'oak'], [-18, 139, 'oak'], [12, 141, 'blossom'],
+      [-20, 121, 'autumn'], [20, 131, 'oak']]) {
+    tree(solid, tx, tz, rng, kind);
+    addCollider(tx, tz, 0.9);
+  }
+  const petalCols = [C.blossom, C.wheat, hexColor('#ffffff'), hexColor('#b48ce8'), hexColor('#ff8a5c')];
+  for (const [mx, mz] of [[-9, 121], [10, 117], [-7, 135], [14, 131], [-16, 105], [18, 99], [8, 143]]) {
+    for (let i = 0; i < 16; i++) {
+      const fx = mx + rng.range(-3.4, 3.4), fz = mz + rng.range(-3.4, 3.4);
+      const fy = heightAt(fx, fz);
+      if (fy < 0.6 || roadDistance(fx, fz) < 3.4) continue;
+      solid.cone(fx, fy, fz, 0.3, rng.range(0.5, 0.85), petalCols[i % 5], 6);
+      solid.sphere(fx, fy + rng.range(0.55, 0.9), fz, 0.16, petalCols[(i + 2) % 5],
+        { rings: 4, segments: 6, emissive: 0.18 });
+    }
+  }
+  // Split-rail fences guiding the eye up the road to the village.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const fz = 112 + i * 4.4;
+      const roadX = fz > 118 ? -8 + (140 - fz) / 22 * 8 : 0;
+      const fx = roadX + side * 5.6;
+      const fy = heightAt(fx, fz);
+      solid.box(fx, fy + 0.55, fz, 0.22, 1.1, 0.22, C.darkWood);
+      if (i < 5) {
+        const nz = fz + 4.4, nRoadX = nz > 118 ? -8 + (140 - nz) / 22 * 8 : 0;
+        const nx = nRoadX + side * 5.6;
+        const midX = (fx + nx) / 2, midZ = (fz + nz) / 2;
+        const ang = Math.atan2(nx - fx, nz - fz);
+        solid.box(midX, heightAt(midX, midZ) + 0.82, midZ, 0.14, 0.16, 4.6, C.timber, { ry: ang });
+        solid.box(midX, heightAt(midX, midZ) + 0.42, midZ, 0.14, 0.14, 4.6, C.timber, { ry: ang });
+      }
+    }
+  }
+  // Pennant strings across the road: festival bunting over the route in.
+  for (const [z0, cx] of [[125, -2.6], [109, 0]]) {
+    const x0 = cx - 6.4, x1 = cx + 6.4;
+    for (const px of [x0, x1]) {
+      const py = heightAt(px, z0);
+      solid.cylinder(px, py, z0, 0.13, 0.17, 5.4, C.darkWood, 6);
+      solid.sphere(px, py + 5.55, z0, 0.3, C.windowGlow, { rings: 5, segments: 8, emissive: 0.8 });
+      addCollider(px, z0, 0.5);
+    }
+    const y0 = heightAt(x0, z0) + 5.3, y1 = heightAt(x1, z0) + 5.3;
+    for (let i = 1; i < 10; i++) {
+      const t = i / 10;
+      const px = x0 + (x1 - x0) * t;
+      const py = y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * 0.85;
+      solid.cone(px, py - 0.95, z0, 0.42, 0.95, [C.roofRed, C.roofGold, C.roofTeal, C.blossom][i % 4],
+        4, { rx: Math.PI, emissive: 0.15 });
+    }
+  }
+  // Hand cart, crates and barrels waiting by the roadside.
+  {
+    const cx = 9.5, cz = 127, cy = heightAt(cx, cz);
+    solid.box(cx, cy + 0.95, cz, 2.6, 0.5, 1.7, C.timber, { ry: 0.5 });
+    solid.box(cx, cy + 1.45, cz, 2.3, 0.55, 1.45, C.wheat, { ry: 0.5 });
+    for (const s of [-1, 1]) {
+      solid.cylinder(cx + Math.cos(0.5) * s * 0.95, cy + 0.55, cz - Math.sin(0.5) * s * 0.95,
+        0.55, 0.55, 0.16, C.darkWood, 10, { rz: Math.PI / 2, ry: 0.5 });
+    }
+    solid.box(cx + 2.6, heightAt(cx + 2.6, cz + 1) + 0.7, cz + 1, 1.4, 1.4, 1.4, C.soil, { ry: 0.4 });
+    solid.cylinder(cx - 2.4, heightAt(cx - 2.4, cz + 1.6), cz + 1.6, 0.55, 0.65, 1.25, C.darkWood, 9);
+    addCollider(cx, cz, 1.7);
+  }
+  lampPost(solid, -6.5, 118);
+  lampPost(solid, 6.5, 111);
 
   return { solid, glow, sails, colliders, windmill: { x: wm.x, y: wy + 14.6, z: wm.z + 3.6 } };
 }

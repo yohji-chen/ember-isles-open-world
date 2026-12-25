@@ -4,14 +4,36 @@
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/yohji-chen/ember-isles-open-world/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/yohji-chen/ember-isles-open-world/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
-An original open-world adventure that runs offline in a desktop or
-phone browser.
-The seven great lanterns of Emberfall island have gone dark and ember
-sprites nest in the roads. Cross the island on foot and by sail boat —
-Lantern Village, Sunpatch Farm, the Wheatwhistle Windmill, Mothwood
-Forest, the Ruins of Emberkeep, Cinderpeak volcano, Frostveil Peak,
-Mirror Lake, the Shrine of Tides and Dawnspire Lighthouse — help its
-people, gather 24 star shards, and relight every lantern.
+**A complete open-world adventure in your browser — no download, no
+account, works offline on desktop and phone.** The seven great lanterns
+of Emberfall island have gone dark and ember sprites nest in the roads.
+Cross the island on foot and by sail boat, help its people, fight the
+sprites, gather 24 star shards, and relight every lantern.
+
+![Lantern Village road, windmill on the horizon](screenshots/1-cover.jpg)
+
+| In the game | Count |
+| --- | --- |
+| Great lanterns to relight | 7 |
+| Named landmarks (village, windmill, lighthouse, ruins, volcano, snowpeak, lake, shrine…) | 12 |
+| Star shards to collect | 24 |
+| Quests in the story chain | 9 |
+| Villagers with dialogue | 6 |
+| Ember sprites nesting in camps and on roads | 31 |
+
+Also in the world: a sail boat with wake and steering, swimming,
+gliding, a day/night cycle with stars, passing rain storms, fireflies
+and blossom petals, a live minimap and full island map painted from the
+same heightfield as the terrain, a compass with a quest beacon, gold
+breadcrumb guidance to your objective, landmark signposts on first
+arrival, procedural music and ambience, and local save with continue.
+Everything is procedural — terrain, buildings, characters, music and
+weather — rendered with a small hand-written WebGL engine. The game
+makes no network requests.
+
+![Ember sprites at the Ruins of Emberkeep](screenshots/2-ruins.jpg)
+![Sailing to Dawnspire Lighthouse](screenshots/3-coast.jpg)
+![The island from Frostveil Peak, all seven lanterns lit](screenshots/4-peak.jpg)
 
 ## Play
 
@@ -19,9 +41,12 @@ people, gather 24 star shards, and relight every lantern.
 node serve.ts        # then open http://localhost:8080
 ```
 
-Or serve the `game/` folder with any static HTTP server. The game makes
-no network requests: terrain, buildings, characters, music and weather
-are all procedural, rendered with a small hand-written WebGL engine.
+Or serve the `game/` folder with any static HTTP server.
+
+**First goal:** follow the gold arrow and breadcrumb trail north to
+Elder Maren in Lantern Village, then relight the Village Lantern — the
+first of seven. A gold objective banner always shows where to go and
+how far it is, so you are never lost.
 
 | Input | Action |
 | --- | --- |
@@ -34,33 +59,14 @@ are all procedural, rendered with a small hand-written WebGL engine.
 | M | Island map |
 | Esc | Pause (save, sound, restart) |
 
-On a phone (touch controls appear automatically): left thumbstick moves
-(push it to the rim to sprint), drag the right side of the screen to
-orbit the camera, and tap 交互 (talk / relight / sail), 攻击 (swing),
-跳跃 (jump; hold to glide), 地图 (map) or Ⅱ (pause). Tapping dialogue
-advances it. A gold banner and breadcrumb trail always point to the
-current objective, so the first goal — Elder Maren in Lantern Village —
-is clear from the first seconds.
-
-Features: a nine-step quest chain across twelve named landmarks joined
-by roads, villagers with dialogue, ember-sprite combat, 24 collectible
-star shards, a sail boat with wake and steering, swimming and gliding,
-a day/night cycle with stars, passing rain storms, fireflies and
-blossom petals, a live minimap and full island map painted from the
-same heightfield as the terrain, a compass with a quest beacon,
-procedural music and ambience, and local save with continue. Guidance
-and discovery: an objective banner with distance and direction arrow, a
-gold breadcrumb trail, landmark signposts on first arrival, light beams
-over dark lanterns and nearby star shards, shard/villager markers on
-both maps, and a nearest-shard hint in the quest card. Movement and
-camera use frame-rate independent exponential damping (velocity-vector
-locomotion, shortest-arc facing, smoothed camera target and focus), so
-walking, turning and dragging feel the same at any frame rate.
-
-![Lantern Village road, windmill on the horizon](screenshots/1-cover.jpg)
-![Ember sprites at the Ruins of Emberkeep](screenshots/2-ruins.jpg)
-![Sailing to Dawnspire Lighthouse](screenshots/3-coast.jpg)
-![The island from Frostveil Peak, all seven lanterns lit](screenshots/4-peak.jpg)
+On a phone, touch controls appear automatically: a visible left
+thumbstick moves (push it to the rim to sprint), dragging the right
+side of the screen orbits the camera, and labelled buttons tap
+交互 (talk / relight / sail), 攻击 (swing), 跳跃 (jump; hold to
+glide), 地图 (map) and Ⅱ (pause). Tapping dialogue advances it —
+and never attacks by accident. Movement and camera use frame-rate
+independent exponential damping, so walking, turning and dragging feel
+the same at any frame rate.
 
 ## Hand-in
 

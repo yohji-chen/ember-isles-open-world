@@ -38,8 +38,8 @@ const sailsMesh = scenery.sails.build(gl);
 // ring-grid once and bob it as a whole with a translucent material.
 function buildWater() {
   const b = new GeometryBuilder();
-  const rings = 26, segs = 64, R = 330;
-  const cA = hexColor('#2b7fa8'), cB = hexColor('#358cb4');
+  const rings = 34, segs = 80, R = 330;
+  const cA = hexColor('#256f96'), cB = hexColor('#2a84ac');
   for (let r = 0; r < rings; r++) {
     const r0 = (r / rings) * R, r1 = ((r + 1) / rings) * R;
     for (let s = 0; s < segs; s++) {
@@ -104,7 +104,7 @@ const sprites = [];
 function spawnSprites() {
   const camps = [
     [-52, -78, 5], [-128, -30, 3], [18, -122, 4], [-112, -128, 3],
-    [126, -104, 3], [150, 108, 3], [-120, 48, 2], [0, 78, 2], [84, 44, 2], [-88, 92, 2],
+    [126, -104, 3], [150, 108, 3], [-120, 48, 2], [0, 78, 2], [84, 44, 2], [-88, 92, 2], [27, 101, 2],
   ];
   for (const [cx, cz, n] of camps) {
     for (let i = 0; i < n; i++) {
@@ -361,16 +361,16 @@ function refreshHud() {
       const dd = dist2d(p.x, p.z, sh.x, sh.z);
       if (dd < bestD) { bestD = dd; best = sh; }
     }
-    const found = ` · ⌂ ${state.discovered.size}/${LANDMARKS.length} landmarks`;
+    const found = ` · ⌂ ${state.discovered.size}/${LANDMARKS.length}`;
     const hint = $('questHint');
     if (best && bestD <= 85) {
       const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
       const dir = dirs[Math.round(((Math.atan2(best.x - p.x, -(best.z - p.z)) * 180 / Math.PI) + 360) % 360 / 45) % 8];
-      hint.textContent = `◆ Nearest star shard: ${Math.round(bestD)} m ${dir} (cyan dot on minimap)${found}`;
+      hint.textContent = `◆ Shard ${Math.round(bestD)} m ${dir}${found} landmarks`;
     } else if (best) {
-      hint.textContent = `◆ ${state.shards.length - got} star shards still hidden — check landmarks & roads${found}`;
+      hint.textContent = `◆ ${state.shards.length - got} shards hidden${found} landmarks`;
     } else {
-      hint.textContent = `◆ Every star shard found!${found}`;
+      hint.textContent = `◆ Every shard found!${found} landmarks`;
     }
   }
   // Compass strip slides with camera yaw (duplicated once for wrap).
@@ -382,7 +382,7 @@ function refreshHud() {
   }
   const segW = strip.scrollWidth / 2;
   const frac = ((state.camera.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
-  strip.style.transform = `translateX(${170 - frac * segW - segW / 2}px)`;
+  strip.style.transform = `translateX(${($('compass').clientWidth || 258) / 2 - frac * segW - segW / 2}px)`;
 }
 
 // First arrival at each landmark names it and points at what is there.
@@ -492,8 +492,11 @@ function interact() {
 function advanceQuestForLantern(id) {
   const order = ['village', 'windmill', 'forest', 'castle', 'volcano', 'snowpeak', 'lighthouse'];
   const idx = order.indexOf(id);
-  if (state.questIndex === idx + 1) {
-    state.questIndex++;
+  // <=, not ===: relighting a lantern before its quest comes up (the
+  // village lantern is steps from Elder Maren) must still advance the
+  // chain, or the quest would point at an already-lit lantern forever.
+  if (state.questIndex <= idx + 1) {
+    state.questIndex = idx + 2;
     refreshQuest();
     if (state.questIndex >= QUESTS.length - 1) finishGame();
     else setTimeout(() => toast('New quest', currentQuest().title), 2900);
@@ -825,14 +828,18 @@ function startGame(continueSave) {
   audio.start();
   if (continueSave) loadGame();
   else {
-    sky.time = 0.38;
-    // The title screen orbits the hero for show; a fresh journey always
-    // begins on the harbor road south of the village, facing Maren.
+    sky.time = 0.4; // bright mid-morning: best colours for first sight
+    // The title screen orbits the hero for show; a fresh journey begins
+    // on the harbor road south of the village. The camera sits a touch
+    // south-east and looks north-west, so the first frame layers the
+    // pennant road, Lantern Village, the windmill and the far peaks,
+    // with a star shard glinting just ahead and Maren's beacon beyond.
     const p = state.player;
-    p.x = -2; p.z = 124; p.y = heightAt(-2, 124); p.vy = 0;
+    p.x = 3; p.z = 136; p.y = heightAt(3, 136); p.vy = 0;
     p.heading = Math.PI; p.speed = 0; p.vx = 0; p.vz = 0;
     p.hearts = p.maxHearts; p.onBoat = false;
-    state.camera = { yaw: Math.PI, pitch: 0.3, dist: 15, tYaw: Math.PI, tPitch: 0.3, tDist: 15 };
+    const yaw0 = Math.PI + 0.3;
+    state.camera = { yaw: yaw0, pitch: 0.2, dist: 13, tYaw: yaw0, tPitch: 0.2, tDist: 13 };
   }
   if (continueSave) { state.camera.yaw = state.player.heading; }
   snapCamera();
@@ -863,26 +870,32 @@ function stageShot(name) {
   state.mode = 'play';
   state.metMaren = true;
   const face = (x, z) => Math.atan2(x - p.x, z - p.z);
+  // Discovered landmarks match each shot's place in the journey, so the
+  // quest card never claims 0/12 at the end of the game.
+  const found = (ids) => { state.discovered = new Set(ids); };
   if (name === 'cover') {
-    // Hero large on the harbor road, village ahead, windmill and the
-    // northern peaks on the horizon, lit village lantern beaming.
-    sky.time = 0.63;
+    // The opening vista, a few minutes in: pennant road and blossom
+    // trees in front, Lantern Village ahead, windmill and the northern
+    // peaks layered behind, village lantern lit and beaming.
+    sky.time = 0.6;
     state.lanterns[0].lit = true;
     state.questIndex = 2;
-    p.x = -8; p.z = 136; p.heading = face(-30, 60);
+    found(['village', 'harbor', 'farm']);
+    p.x = 3; p.z = 135; p.heading = Math.PI + 0.38;
     p.speed = 6;
-    state.camera = { yaw: p.heading + 0.5, pitch: 0.16, dist: 15 };
+    state.camera = { yaw: p.heading + 0.14, pitch: 0.19, dist: 12.5 };
     state.shards.slice(0, 5).forEach((s) => { s.taken = true; });
   } else if (name === 'ruins') {
-    // Blue-hour combat at Emberkeep: hero mid-swing, ember sprites
-    // closing in, broken towers and banners behind.
-    sky.time = 0.79;
+    // Golden-hour combat at Emberkeep: hero mid-swing in the open,
+    // ember sprites closing from three sides, broken towers behind.
+    sky.time = 0.66;
     state.lanterns.forEach((l, i) => { l.lit = i < 3; });
     state.questIndex = 4;
-    p.x = 11; p.z = -99; p.heading = face(20, -134);
+    found(['village', 'harbor', 'farm', 'windmill', 'forest', 'camp']);
+    p.x = 27; p.z = -90; p.heading = face(8, -130);
     p.attackT = 0.16;
-    state.camera = { yaw: p.heading - 0.28, pitch: 0.15, dist: 17 };
-    const spots = [[17, -107], [7, -108], [21, -103], [4, -101]];
+    state.camera = { yaw: p.heading - 0.18, pitch: 0.13, dist: 15 };
+    const spots = [[19, -100], [31, -101], [17, -93], [34, -94]];
     spots.forEach(([sx, sz], i) => {
       const s = sprites[i];
       s.alive = true; s.x = sx; s.z = sz;
@@ -890,37 +903,40 @@ function stageShot(name) {
     });
     state.shards.slice(0, 9).forEach((s) => { s.taken = true; });
   } else if (name === 'coast') {
-    // Morning sail: boat big in the foreground, whole lighthouse and
-    // curving coast ahead, wake trailing.
-    sky.time = 0.44;
+    // Bright morning sail: boat big in the foreground, the whole
+    // lighthouse and curving coast ahead, wake trailing.
+    sky.time = 0.5;
     state.lanterns.forEach((l, i) => { l.lit = i < 6; });
     state.questIndex = 7;
+    found(['village', 'harbor', 'farm', 'windmill', 'forest', 'camp',
+      'castle', 'volcano', 'snowpeak', 'lake']);
     p.onBoat = true;
-    boat.x = 114; boat.z = 190; boat.heading = Math.atan2(168 - 114, 128 - 190);
+    boat.x = 96; boat.z = 196; boat.heading = Math.atan2(168 - 96, 128 - 196);
     boat.speed = 6;
     p.x = boat.x; p.z = boat.z; p.heading = boat.heading; p.speed = 6;
-    state.camera = { yaw: boat.heading - 0.42, pitch: 0.19, dist: 21 };
+    state.camera = { yaw: boat.heading - 0.42, pitch: 0.24, dist: 20 };
     state.shards.slice(0, 15).forEach((s) => { s.taken = true; });
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 34; i++) {
       const back = i * 0.55;
       particles.spawn(
         boat.x - Math.sin(boat.heading) * (3 + back) + (Math.random() - 0.5) * (1 + back * 0.16),
         0.3,
         boat.z - Math.cos(boat.heading) * (3 + back) + (Math.random() - 0.5) * (1 + back * 0.16),
-        { color: [0.82, 0.93, 1], vy: 0.25, spread: 0.15, ttl: 1.9, size: 0.38, gravity: -0.4 });
+        { color: [0.82, 0.93, 1], vy: 0.25, spread: 0.15, ttl: 1.9, size: 0.42, gravity: -0.4 });
     }
   } else if (name === 'peak') {
-    // Summit vista at blue hour: lit Frostveil lantern beside the hero,
-    // Mirror Lake and the whole island spread out below.
-    sky.time = 0.75;
+    // Summit vista in warm afternoon light: hero on the Frostveil
+    // shoulder, windmill, village, Emberkeep and the sea spread west.
+    sky.time = 0.62;
     state.lanterns.forEach((l) => { l.lit = true; });
     state.questIndex = 8;
-    p.x = 120; p.z = -96; p.heading = face(84, 28);
+    found(LANDMARKS.map((l) => l.id));
+    p.x = 124; p.z = -112; p.heading = -0.57;
     // Keep the summit vista clear: camp sprites wait downhill.
     for (const sp of sprites) {
-      if (dist2d(sp.x, sp.z, p.x, p.z) < 30) { sp.x -= 34; sp.z += 22; }
+      if (dist2d(sp.x, sp.z, p.x, p.z) < 34) { sp.x -= 38; sp.z += 26; }
     }
-    state.camera = { yaw: p.heading + 0.32, pitch: 0.15, dist: 14.5 };
+    state.camera = { yaw: p.heading - 0.8, pitch: 0.06, dist: 10 };
     state.shards.slice(0, 19).forEach((s) => { s.taken = true; });
   }
   // Optional staging overrides (?px=&pz=&yaw=&pitch=&dist=&time=) so
@@ -1004,7 +1020,7 @@ function render(dt) {
     drawLanternPost(dyn, l.x, ly, l.z, l.lit, state.time);
     if (!l.lit && dist2d(p.x, p.z, l.x, l.z) < 240) {
       // A faint beam over each dark lantern: goals pull from the horizon.
-      dyn.cylinder(l.x, ly + 4.2, l.z, 0.08, 0.5, 13, hexColor('#c8a24a'), 6, { emissive: 0.4, cap: false });
+      dyn.cylinder(l.x, ly + 4.2, l.z, 0.1, 0.72, 21, hexColor('#d9ae4e'), 6, { emissive: 0.55, cap: false });
     }
     if (l.lit) {
       // A halo of lantern light: the game's signature on the horizon.
@@ -1019,8 +1035,8 @@ function render(dt) {
     if (dist2d(p.x, p.z, q.x, q.z) > 14) {
       const bob = Math.sin(state.time * 2.4) * 0.8;
       const qy = heightAt(q.x, q.z);
-      dyn.cone(q.x, qy + 9 + bob, q.z, 1.5, 3.4, hexColor('#ffd23c'), 4, { rx: Math.PI, emissive: 0.95 });
-      dyn.sphere(q.x, qy + 13.4 + bob, q.z, 0.62, hexColor('#ffe9a8'), { rings: 6, segments: 10, emissive: 1.1 });
+      dyn.cone(q.x, qy + 9.5 + bob, q.z, 1.35, 3.2, hexColor('#ffd23c'), 4, { rx: Math.PI, emissive: 1.0 });
+      dyn.sphere(q.x, qy + 13.4 + bob, q.z, 0.58, hexColor('#ffe9a8'), { rings: 6, segments: 10, emissive: 1.15 });
     }
   }
   // Gold breadcrumb trail toward the objective: always during the
@@ -1034,7 +1050,7 @@ function render(dt) {
       for (let i = 1; i <= steps; i++) {
         const t = i / (steps + 1);
         const tx = p.x + (q.x - p.x) * t, tz = p.z + (q.z - p.z) * t;
-        const pulse = 0.32 + 0.16 * Math.sin(state.time * 4 - i * 0.9);
+        const pulse = 0.31 + 0.13 * Math.sin(state.time * 4 - i * 0.9);
         dyn.sphere(tx, heightAt(tx, tz) + 0.85 + Math.sin(state.time * 3 - i) * 0.18, tz,
           pulse, hexColor('#ffd23c'), { rings: 6, segments: 8, emissive: 1.0 });
       }
@@ -1046,7 +1062,7 @@ function render(dt) {
     drawStarShard(dyn, s.x, sy, s.z, state.time);
     // A slim cyan beam makes a nearby shard findable through trees.
     if (dist2d(p.x, p.z, s.x, s.z) < 55) {
-      dyn.cylinder(s.x, sy + 1.2, s.z, 0.05, 0.22, 4.2, hexColor('#7fe3e0'), 6, { emissive: 0.5, cap: false });
+      dyn.cylinder(s.x, sy + 1.2, s.z, 0.03, 0.1, 3.6, hexColor('#7fe3e0'), 6, { emissive: 0.45, cap: false });
     }
   }
   for (const n of npcs) {
@@ -1116,6 +1132,12 @@ function ambientParticles(dt) {
         { color: [0.75, 0.85, 1], vy: -26, vx: 4, spread: 0.2, ttl: 1.1, size: 0.42, gravity: -6, drag: 0 });
     }
   }
+  if (dist2d(p.x, p.z, 0, 108) < 78 && Math.random() < dt * 8) {
+    // Blossom petals and gold pollen drift over the village road.
+    particles.spawn(p.x + (Math.random() - 0.5) * 36, p.y + 2.5 + Math.random() * 4, p.z + (Math.random() - 0.5) * 36,
+      { color: Math.random() < 0.55 ? [0.98, 0.72, 0.82] : [1, 0.85, 0.45],
+        vy: -0.55, vx: 0.7, spread: 0.5, ttl: 3.6, size: 0.55, gravity: -0.2 });
+  }
   if (dist2d(p.x, p.z, -138, -28) < 60 && Math.random() < dt * 9) {
     particles.spawn(p.x + (Math.random() - 0.5) * 44, p.y + 7, p.z + (Math.random() - 0.5) * 44,
       { color: [0.98, 0.72, 0.82], vy: -0.7, spread: 0.8, ttl: 3.4, size: 0.6, gravity: -0.25 });
@@ -1134,24 +1156,24 @@ function frame(ts) {
   requestAnimationFrame(frame);
   // Clamp both ways: the first rAF timestamp can predate script start
   // after the heavy world build, which would make dt negative. The cap
-  // is 0.25 s (not 0.1): on a slow device the game now keeps real time
+  // is 0.34 s (not 0.1): on a slow device the game now keeps real time
   // via substeps instead of dropping into slow motion, while a long
   // tab-switch hitch still cannot teleport the hero.
-  const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.25) : 0.016;
+  const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.34) : 0.016;
   lastTs = ts;
   state.time += dt;
   const playing = state.mode === 'play' || state.mode === 'dialogue' || state.mode === 'ending';
   if (state.mode === 'title') {
     // Slow cinematic orbit behind the title card.
-    const t = state.time * 0.045;
-    state.player.x = Math.sin(t) * 86;
-    state.player.z = 66 + Math.cos(t) * 52;
+    const t = state.time * 0.04;
+    state.player.x = Math.sin(t) * 72;
+    state.player.z = 72 + Math.cos(t) * 46;
     state.player.y = Math.max(heightAt(state.player.x, state.player.z), 1);
     state.player.heading = t + Math.PI / 2;
     state.camera.yaw = t + 2.4;
-    state.camera.pitch = 0.34;
-    state.camera.dist = 30;
-    sky.time = 0.7 + Math.sin(state.time * 0.01) * 0.04;
+    state.camera.pitch = 0.27;
+    state.camera.dist = 33;
+    sky.time = 0.62 + Math.sin(state.time * 0.01) * 0.03;
   }
   // Damp the camera before moving the hero, so camera-relative input
   // uses exactly the yaw rendered this frame (no one-frame lag).
@@ -1160,7 +1182,7 @@ function frame(ts) {
     if (!shotMode) sky.update(dt); // screenshot staging stays deterministic
     // Substep at up to 60 Hz so slow frames still move at full speed
     // without tunnelling, and integration is frame-rate independent.
-    const steps = Math.min(15, Math.max(1, Math.ceil(dt / (1 / 60))));
+    const steps = Math.min(21, Math.max(1, Math.ceil(dt / (1 / 60))));
     for (let i = 0; i < steps; i++) {
       // In screenshot staging the hero and sprites hold their pose.
       if (state.mode === 'play' && !shotMode) updatePlayer(dt / steps);

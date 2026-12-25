@@ -90,12 +90,12 @@ export function drawEmberSprite(b, x, y, z, heading, time, hurt) {
   const hover = Math.sin(time * 3.1 + x) * 0.28;
   const body = hurt ? hexColor('#ffffff') : hexColor('#b93a0c');
   b.disc(x, y + 0.07, z, 0.62, hexColor('#2c4426'), 12);
-  b.sphere(x, y + 1.05 + hover, z, 0.66, body, { rings: 6, segments: 10, emissive: 0.34, scaleY: 1.12 });
-  b.cone(x, y + 1.55 + hover, z, 0.42, 0.95, hexColor('#ffb03a'), 8, { emissive: 0.95 });
+  b.sphere(x, y + 1.12 + hover, z, 0.78, body, { rings: 6, segments: 10, emissive: 0.42, scaleY: 1.12 });
+  b.cone(x, y + 1.72 + hover, z, 0.5, 1.15, hexColor('#ffb03a'), 8, { emissive: 1.05 });
   const fx = Math.sin(heading), fz = Math.cos(heading);
   for (const side of [-1, 1]) {
-    b.box(x + fx * 0.52 + Math.cos(heading) * side * 0.24, y + 1.18 + hover,
-      z + fz * 0.52 - Math.sin(heading) * side * 0.24, 0.13, 0.2, 0.08,
+    b.box(x + fx * 0.62 + Math.cos(heading) * side * 0.28, y + 1.26 + hover,
+      z + fz * 0.62 - Math.sin(heading) * side * 0.28, 0.15, 0.23, 0.08,
       hexColor('#3a1608'), { ry: heading });
     const flap = Math.sin(time * 14 + side) * 0.55;
     b.box(x + Math.cos(heading) * side * 0.85, y + 1.25 + hover + flap * 0.3,
