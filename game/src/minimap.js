@@ -140,11 +140,17 @@ export function drawMap(canvas, state, opts = {}) {
       ctx.restore();
     }
   }
-  // Player arrow.
+  // Player arrow, pointing along the hero's facing. Map axes: +x is
+  // right (east), +z is down (south), so north (-z) is up. Facing is
+  // (sin heading, cos heading) in world (x, z), i.e. the same vector
+  // in map pixels. The arrow shape points up (0, -1); rotating it by
+  // theta aims it at (sin theta, -cos theta), so theta = PI - heading
+  // (heading PI = facing north = arrow up; heading PI/2 = east =
+  // arrow right). An extra + PI here aimed it exactly backwards.
   const [px, py] = project(state.player.x, state.player.z);
   ctx.save();
   ctx.translate(px, py);
-  ctx.rotate(Math.atan2(Math.sin(state.player.heading), -Math.cos(state.player.heading)) + Math.PI);
+  ctx.rotate(Math.PI - state.player.heading);
   ctx.beginPath();
   ctx.moveTo(0, -10); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7);
   ctx.closePath();
